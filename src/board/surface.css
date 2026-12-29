@@ -1,0 +1,358 @@
+/* Surface color and spacing follow the panel, including the expanded top layer. */
+.tt-board {
+  --tt-accent: light-dark(#6744c0, #bca9ff);
+  --tt-ink: light-dark(white, #201535);
+  --tt-mint: light-dark(#0d7b62, #74d9b2);
+  --tt-rule: color-mix(in srgb, var(--tt-fg) 9%, transparent);
+  --tt-well: color-mix(in srgb, var(--tt-bg), var(--tt-fg) 2.6%);
+  --tt-card: light-dark(var(--card, white), color-mix(in srgb, var(--tt-bg), var(--tt-fg) 7.5%));
+}
+.tt-board:popover-open {
+  display: flex;
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  margin: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  overscroll-behavior: contain;
+}
+.tt-board:popover-open::backdrop {
+  background: var(--tt-bg, #111116);
+}
+.tt-board [data-lane="done"] {
+  --lane: var(--tt-mint);
+}
+.tt-board .tt-green {
+  color: var(--tt-mint);
+}
+.tt-board .tt-bot {
+  position: relative;
+}
+.tt-board .tt-bot[aria-pressed="true"] {
+  color: var(--tt-accent);
+}
+.tt-board .tt-bot[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+  border: 1px solid var(--tt-bg);
+  background: var(--tt-mint);
+  border-radius: 50%;
+}
+.tt-advanced {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.tt-advanced summary {
+  cursor: pointer;
+  font-weight: 550;
+}
+.tt-advanced > .tt-form {
+  margin-top: 12px;
+}
+.tt-review-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 12px;
+  color: var(--tt-muted);
+  padding: 12px;
+  border: 1px solid var(--tt-rule);
+  border-radius: 10px;
+}
+.tt-review-note svg {
+  color: var(--tt-accent);
+}
+.tt-activity {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+.tt-activity .tt-activity-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 10px;
+  text-align: left;
+  white-space: normal;
+  padding: 8px 7px;
+}
+.tt-board .tt-activity-row:hover {
+  background: var(--tt-hover);
+}
+.tt-activity-row .tt-hint {
+  display: block;
+  font-size: 11px;
+  margin-top: 3px;
+}
+.tt-board .tt-top {
+  min-height: 55px;
+  padding-block: 12px 8px;
+}
+.tt-brand {
+  letter-spacing: -0.4px;
+}
+.tt-control-strip {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--tt-rule);
+}
+.tt-control-strip .tt-tools {
+  border-bottom: 0;
+}
+.tt-update-bar {
+  gap: 6px;
+  min-height: 40px;
+}
+.tt-meter i {
+  background: var(--tt-mint);
+}
+.tt-step {
+  line-height: 1.5;
+}
+.tt-board button.tt-primary {
+  border-radius: 8px;
+  font-weight: 600;
+}
+.tt-board .tt-modal {
+  width: min(100%, 448px);
+  border-radius: 16px;
+}
+.tt-board .tt-modal-body {
+  padding: 18px 19px 20px;
+  gap: 17px;
+}
+.tt-modal-header {
+  padding: 13px 15px 12px 19px;
+}
+.tt-card {
+  border-radius: 11px;
+}
+.tt-board button.tt-card-open {
+  padding: 14px 13px 0;
+  gap: 11px;
+}
+.tt-card-title {
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.tt-card-foot {
+  padding: 13px;
+  min-height: 46px;
+}
+.tt-board .tt-card-actions,
+.tt-select-mark {
+  top: 10px;
+  right: 9px;
+}
+.tt-board .tt-claim {
+  min-height: 23px;
+}
+.tt-lane-list {
+  gap: 12px;
+}
+.tt-board .tt-lane-head {
+  min-height: 47px;
+  padding: 10px 13px;
+}
+.tt-board .tt-card .tt-card-open:after {
+  border-radius: 11px;
+}
+.tt-board .tt-footer {
+  min-height: 36px;
+}
+.tt-top .tt-repo {
+  max-width: 35cqw;
+}
+.tt-board .tt-map .tt-legend [aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px var(--map-rule);
+}
+@container board (min-width:920px) {
+  .tt-control-strip {
+    flex-direction: row;
+    align-items: center;
+    padding: 4px 4px 9px;
+  }
+  .tt-update-bar {
+    flex: 1;
+    padding: 0 9px 0 11px;
+  }
+  .tt-control-strip .tt-tools {
+    padding-block: 0;
+    padding-left: 8px;
+    min-height: 39px;
+  }
+  .tt-control-strip .tt-selection {
+    background: none;
+    border: 0;
+  }
+  .tt-scopes button {
+    font-size: 12px;
+    padding: 7px 11px;
+  }
+  .tt-board .tt-top {
+    min-height: 63px;
+    padding: 15px 21px 9px;
+  }
+  .tt-top .tt-repo {
+    max-width: 32cqw;
+  }
+  .tt-board .tt-new {
+    min-height: 33px;
+    padding-inline: 13px;
+  }
+  .tt-board .tt-top .tt-icon {
+    width: 32px;
+  }
+  .tt-board .tt-update-name {
+    font-size: 13px;
+  }
+  .tt-top .tt-brand {
+    font-size: 17px;
+  }
+}
+@container board (min-width:1100px) {
+  .tt-columns {
+    padding: 22px 20px 16px;
+    gap: 16px;
+  }
+  .tt-lane-list {
+    padding-inline: 10px;
+  }
+  .tt-board .tt-lane-head {
+    min-height: 50px;
+    padding-inline: 15px;
+  }
+  .tt-board .tt-lane-head h3,
+  .tt-board .tt-card-title {
+    font-size: 14px;
+  }
+  .tt-board button.tt-card-open {
+    padding: 16px 15px 0;
+    gap: 12px;
+  }
+  .tt-card-foot {
+    padding: 15px;
+  }
+}
+@container board (max-width:1019px) {
+  .tt-lane {
+    flex: 0 0 calc((100% - 30px) / 4);
+  }
+  .tt-nav {
+    display: flex;
+    gap: 2px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 9px;
+    border-top: 1px solid var(--tt-rule);
+  }
+  .tt-nav button {
+    padding: 6px 7px;
+    font-size: 11px;
+    gap: 5px;
+    color: var(--tt-muted);
+    flex: 1;
+  }
+  .tt-nav button span:last-child {
+    color: var(--tt-faint);
+  }
+}
+@container board (max-width:823px) {
+  .tt-lane {
+    flex: 0 0 calc((100% - 20px) / 3);
+  }
+}
+@container board (max-width:615px) {
+  .tt-lane {
+    flex: 0 0 calc((100% - 10px) / 2);
+  }
+  .tt-update-bar {
+    padding-inline: 7px;
+    gap: 3px;
+  }
+  .tt-board[data-bubble] .tt-update-action span {
+    display: none;
+  }
+}
+@container board (max-width:470px) {
+  .tt-closed-count,
+  .tt-board[data-bubble] .tt-progress {
+    display: none;
+  }
+  .tt-board .tt-top .tt-brand {
+    font-size: 0;
+    gap: 0;
+  }
+  .tt-board .tt-top .tt-repo {
+    max-width: none;
+  }
+  .tt-board .tt-top .tt-new span {
+    display: none;
+  }
+  .tt-board .tt-top .tt-new {
+    padding: 5px;
+    width: 30px;
+  }
+  .tt-board .tt-modal-body {
+    padding: 14px;
+    gap: 15px;
+  }
+  .tt-board .tt-tools {
+    gap: 2px;
+  }
+  .tt-board .tt-nav button {
+    padding: 5px 4px;
+    gap: 4px;
+  }
+}
+@container board (max-width:412px) {
+  .tt-lane {
+    flex-basis: max(208px, 73cqw);
+  }
+  .tt-columns {
+    scroll-snap-type: x proximity;
+  }
+  .tt-lane {
+    scroll-snap-align: start;
+    scroll-margin-left: 10px;
+  }
+  .tt-nav button span:last-child {
+    display: none;
+  }
+}
+@container board (max-width:330px) {
+  .tt-update-bar {
+    gap: 1px;
+  }
+  .tt-board .tt-top {
+    padding-inline: 6px;
+  }
+  .tt-board .tt-top .tt-icon {
+    width: 24px;
+  }
+  .tt-board .tt-top .tt-sync {
+    display: none;
+  }
+  .tt-board .tt-nav button {
+    padding: 5px 3px;
+    gap: 2px;
+  }
+  .tt-board .tt-nav .tt-dot {
+    display: none;
+  }
+  .tt-board .tt-modal-body {
+    padding: 12px;
+  }
+}

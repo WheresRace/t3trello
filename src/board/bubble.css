@@ -1,0 +1,622 @@
+.tt-modes,
+.tt-zoom,
+.tt-map-tools {
+  display: flex;
+  align-items: center;
+}
+.tt-modes {
+  padding: 2px;
+  background: var(--tt-well);
+  border: 1px solid var(--tt-rule);
+  border-radius: 8px;
+}
+.tt-board .tt-modes button {
+  padding: 5px 9px;
+  gap: 6px;
+  color: var(--tt-muted);
+  font-size: 11.5px;
+  font-weight: 510;
+}
+.tt-board .tt-modes button:hover {
+  color: var(--tt-fg);
+}
+.tt-board .tt-modes [aria-pressed="true"] {
+  background: var(--tt-card);
+  color: var(--tt-accent);
+  box-shadow: 0 1px 4px #0002;
+}
+
+.tt-bubble {
+  --map-bg: light-dark(#f7f7fc, #101016);
+  --map-line: light-dark(#7585ac27, #c3c5ff1a);
+  --map-major: light-dark(#6982ba08, #9faafa05);
+  --map-text: light-dark(#20243d, #e9e7f3);
+  --map-muted: light-dark(#596382, #a09fb7);
+  --map-panel: light-dark(#ffffffed, #1c1c26ed);
+  --map-rule: light-dark(#201b491d, #e1e2ff1e);
+  --map-active: light-dark(#6a4fd7, #b3a1ff);
+  --map-green: light-dark(#0c7660, #6ce0bf);
+  --map-edge: light-dark(#a7a7bd, #514e65);
+  min-height: 0;
+  display: flex;
+  flex: 1;
+  container: bubble / size;
+}
+.tt-map {
+  flex: 1;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: var(--map-text);
+  background-color: var(--map-bg);
+  background-image:
+    radial-gradient(ellipse 43% 54% at 50% 46%, light-dark(#9284e610, #6c4fe113), transparent),
+    radial-gradient(var(--map-line) 0.9px, transparent 1.2px),
+    linear-gradient(to right, var(--map-major) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--map-major) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    var(--cell) var(--cell),
+    var(--major) var(--major),
+    var(--major) var(--major);
+  background-position:
+    0 0,
+    calc(var(--sx) - var(--cell) / 2) calc(var(--sy) - var(--cell) / 2),
+    var(--sx) var(--sy),
+    var(--sx) var(--sy);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  outline-offset: -3px;
+}
+.tt-map:active {
+  cursor: grabbing;
+}
+.tt-map-world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+.tt-map .tt-bonds {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+}
+.tt-bonds path {
+  fill: none;
+  stroke: color-mix(in srgb, var(--lane, var(--map-active)) 34%, var(--map-edge));
+  stroke-width: 1.25;
+  opacity: 0.8;
+  transition:
+    stroke 0.18s,
+    opacity 0.22s;
+  vector-effect: non-scaling-stroke;
+}
+.tt-bonds [data-trunk] {
+  stroke: var(--map-edge);
+  stroke-width: 1.15;
+  opacity: 0.64;
+}
+.tt-bonds path[data-active] {
+  opacity: 1;
+  stroke: var(--lane, var(--map-active));
+  stroke-width: 1.65;
+  stroke-dasharray: 5 5;
+  animation: tt-flow-line 1.4s linear infinite;
+}
+@keyframes tt-flow-line {
+  to {
+    stroke-dashoffset: -20;
+  }
+}
+.tt-bonds path[data-muted] {
+  opacity: 0.25;
+}
+.tt-board .tt-map [data-lane="todo"] {
+  --lane: light-dark(#7064c9, #b5a5ff);
+}
+.tt-board .tt-map [data-lane="doing"] {
+  --lane: light-dark(#1577af, #72c1ff);
+}
+.tt-board .tt-map [data-lane="review"] {
+  --lane: light-dark(#a66511, #edba72);
+}
+.tt-person,
+.tt-hub,
+.tt-leaf {
+  position: absolute;
+  transition: opacity 0.16s;
+  touch-action: none;
+}
+.tt-node-name,
+.tt-leaf-name,
+.tt-hub strong,
+.tt-leaf small {
+  text-shadow:
+    0 1px 3px var(--map-bg),
+    2px 0 3px var(--map-bg),
+    -2px 0 3px var(--map-bg),
+    0 -1px 3px var(--map-bg);
+}
+.tt-board .tt-hub {
+  left: -70px;
+  top: -31px;
+  width: 140px;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--map-text);
+}
+.tt-hub > span {
+  display: grid;
+  place-items: center;
+  width: 62px;
+  height: 62px;
+  background: radial-gradient(circle at 26% 12%, #d1c0ff, #9571ef 63%, #6642c9);
+  color: #170e34;
+  border: 1px solid #d7caffad;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 7px #9771ec22,
+    0 0 0 8px #9975ec30,
+    0 0 38px #9771ec4f;
+  transition: transform 0.2s;
+}
+.tt-hub:hover > span {
+  transform: scale(1.08);
+}
+.tt-hub strong {
+  max-width: 100%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  letter-spacing: -0.28px;
+  font-size: 15px;
+  font-weight: 620;
+}
+.tt-board .tt-person {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  width: 138px;
+  height: 112px;
+  gap: 9px;
+  margin-left: -69px;
+  margin-top: -40px;
+  padding: 8px 0 0;
+  color: var(--map-text);
+  border-radius: 22px;
+  cursor: grab;
+  transition: opacity 0.2s ease;
+  --glow: var(--map-active);
+}
+.tt-board .tt-person:active {
+  cursor: grabbing;
+}
+.tt-person[data-pool] {
+  --glow: var(--map-active);
+}
+.tt-person[data-mine] {
+  --glow: var(--map-green);
+}
+.tt-person[data-target] {
+  --glow: var(--map-green);
+}
+.tt-board .tt-person[data-muted],
+.tt-leaf[data-muted] {
+  opacity: 0.4;
+}
+.tt-person:is(:hover, [data-active], [data-target], :focus-visible) .tt-orbit {
+  border-color: var(--glow);
+  box-shadow:
+    0 0 0 5px color-mix(in srgb, var(--glow) 16%, transparent),
+    0 0 32px color-mix(in srgb, var(--glow) 23%, transparent);
+  transform: scale(1.1);
+}
+.tt-orbit {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 64px;
+  height: 64px;
+  padding: 4px;
+  flex: none;
+  border: 1px solid color-mix(in srgb, var(--glow) 60%, var(--map-bg));
+  background: var(--map-bg);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--glow) 5%, transparent),
+    0 4px 18px #0002;
+  transition:
+    box-shadow 0.2s ease,
+    transform 0.2s ease;
+}
+.tt-person[data-pool] .tt-orbit {
+  background: color-mix(in srgb, var(--map-bg), var(--glow) 12%);
+  border: 1.6px dashed var(--glow);
+  color: var(--glow);
+}
+.tt-bubble .tt-portrait,
+.tt-orbit .tt-avatar {
+  border-radius: 50%;
+  width: 100%;
+  height: 100%;
+  font-size: 23px;
+}
+.tt-workload {
+  position: absolute;
+  right: -4px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  background: var(--map-panel);
+  color: var(--map-text);
+  font-size: 10px;
+  font-weight: 620;
+  min-width: 20px;
+  height: 20px;
+  padding-inline: 4px;
+  border-radius: 14px;
+  border: 1px solid var(--map-rule);
+  box-shadow: 0 0 0 2px var(--map-bg);
+}
+.tt-node-name,
+.tt-node-hint {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tt-node-name {
+  font-size: 14px;
+  font-weight: 610;
+  letter-spacing: -0.17px;
+}
+.tt-node-name em {
+  font-size: 11px;
+  color: var(--glow);
+  font-weight: 450;
+  font-style: normal;
+  margin-left: 5px;
+}
+.tt-node-hint {
+  font-size: 11.5px;
+  color: var(--map-muted);
+  margin-top: -6px;
+}
+.tt-person[data-target] .tt-node-hint,
+.tt-person[data-active] .tt-node-name {
+  color: var(--glow);
+}
+.tt-leaf {
+  width: 148px;
+  margin-left: -74px;
+  margin-top: -12px;
+  min-height: 60px;
+}
+.tt-leaf[data-dragging] {
+  opacity: 0.25;
+}
+.tt-board .tt-leaf-open {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  min-height: 60px;
+  gap: 5px;
+  cursor: grab;
+  white-space: normal;
+  font-size: 12px;
+}
+.tt-leaf-dot {
+  width: 20px;
+  height: 20px;
+  margin: 2px;
+  border-radius: 50%;
+  background: var(--lane);
+  color: var(--map-bg);
+  border: 2px solid var(--map-bg);
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--lane) 17%, transparent),
+    0 0 15px color-mix(in srgb, var(--lane) 23%, transparent);
+  transition:
+    transform 0.2s,
+    box-shadow 0.16s;
+  display: grid;
+  place-items: center;
+}
+.tt-leaf-dot:empty {
+  width: 16px;
+  height: 16px;
+  margin: 4px;
+}
+.tt-leaf-dot svg {
+  stroke-width: 2.4;
+}
+.tt-leaf-name {
+  max-width: 142px;
+  font-size: 12.5px;
+  line-height: 1.3;
+  font-weight: 505;
+  display: -webkit-box;
+  color: color-mix(in srgb, var(--map-text) 87%, var(--map-muted));
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.tt-leaf small {
+  font: 10px/1.15 var(--tt-mono);
+  color: var(--map-muted);
+  margin-top: -1px;
+}
+.tt-leaf:is([data-active], :hover, :focus-within) .tt-leaf-dot {
+  transform: scale(1.18);
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--lane) 29%, transparent),
+    0 0 20px color-mix(in srgb, var(--lane) 40%, transparent);
+}
+.tt-leaf:is([data-active], :hover, :focus-within) .tt-leaf-name {
+  color: var(--lane);
+}
+.tt-board .tt-leaf-more {
+  position: absolute;
+  right: 22px;
+  top: 0;
+  width: 24px;
+  height: 23px;
+  opacity: 0;
+  color: var(--map-muted);
+  background: var(--map-panel);
+  border: 1px solid var(--map-rule);
+}
+.tt-leaf:is(:hover, :focus-within) .tt-leaf-more {
+  opacity: 1;
+}
+.tt-map[data-compact] .tt-leaf:not(:hover, :focus-within, [data-active]) :is(small, .tt-leaf-name) {
+  opacity: 0;
+}
+.tt-map[data-compact] .tt-leaf-dot {
+  transform: scale(1.4);
+}
+.tt-map[data-compact] .tt-node-name {
+  font-size: 18px;
+}
+.tt-map-tools {
+  position: absolute;
+  top: 11px;
+  left: 13px;
+  right: 13px;
+  gap: 8px;
+  z-index: 1;
+  pointer-events: none;
+}
+.tt-map .tt-map-find,
+.tt-zoom,
+.tt-find-panel {
+  font-size: 11.5px;
+  color: var(--map-text);
+  background: var(--map-panel);
+  border: 1px solid var(--map-rule);
+  box-shadow: 0 2px 6px #0001;
+  border-radius: 8px;
+  pointer-events: auto;
+  cursor: default;
+}
+.tt-map button.tt-map-find {
+  height: 30px;
+  padding: 0 9px;
+  gap: 7px;
+  cursor: pointer;
+}
+.tt-zoom {
+  padding: 2px;
+}
+.tt-map .tt-zoom button {
+  min-width: 24px;
+  height: 24px;
+  padding: 0 5px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.tt-map .tt-zoom button:last-child {
+  border-left: 1px solid var(--map-rule);
+  border-radius: 0 5px 5px 0;
+}
+.tt-map :is(.tt-zoom button, .tt-map-find, .tt-find-panel button):hover {
+  background: color-mix(in srgb, var(--map-active) 17%, var(--map-panel));
+}
+.tt-find-panel {
+  position: absolute;
+  top: 47px;
+  left: 12px;
+  z-index: 2;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: calc(100% - 52px);
+  width: min(230px, 90%);
+  box-shadow: 0 8px 22px #0003;
+}
+.tt-find-panel input {
+  background: var(--map-bg);
+  border: 1px solid var(--map-rule);
+  padding: 7px 9px;
+  border-radius: 5px;
+}
+.tt-find-panel > div {
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.tt-map .tt-find-panel button {
+  padding: 6px 7px;
+  justify-content: flex-start;
+  width: 100%;
+  gap: 8px;
+}
+
+.tt-map-tools {
+  top: 16px;
+  left: 18px;
+  right: 18px;
+}
+.tt-map button.tt-map-find,
+.tt-zoom {
+  height: 32px;
+  backdrop-filter: blur(9px);
+  color: var(--map-muted);
+}
+.tt-zoom > button:nth-child(2) {
+  min-width: 42px;
+  font-size: 11px;
+}
+.tt-map-tools .tt-zoom button {
+  height: 26px;
+}
+.tt-map-floor {
+  position: absolute;
+  pointer-events: none;
+  bottom: 15px;
+  left: 18px;
+  right: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--map-muted);
+}
+.tt-legend,
+.tt-map-help {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tt-legend {
+  pointer-events: auto;
+}
+.tt-board .tt-legend button {
+  padding: 5px 6px;
+  gap: 7px;
+}
+.tt-board .tt-legend button:hover,
+.tt-board .tt-legend [aria-pressed="true"] {
+  color: var(--lane);
+  background: var(--map-panel);
+}
+.tt-legend i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--lane);
+}
+.tt-inspector,
+.tt-map-info {
+  position: absolute;
+  right: 16px;
+  bottom: 50px;
+  width: min(272px, 90%);
+  max-height: calc(100% - 110px);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 12px 14px 14px;
+  cursor: default;
+  border: 1px solid var(--map-rule);
+  border-radius: 14px;
+  background: var(--map-panel);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 8px 24px #0002;
+}
+.tt-inspector-list {
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  scrollbar-width: thin;
+  gap: 4px;
+}
+.tt-inspector .tt-inspector-list button {
+  display: flex;
+  gap: 9px;
+  justify-content: flex-start;
+  white-space: normal;
+  text-align: left;
+  font-size: 12px;
+  padding: 6px;
+}
+.tt-inspector-list button:hover {
+  background: var(--tt-hover);
+}
+.tt-inspector-list button > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tt-map-info {
+  left: 15px;
+  bottom: 50px;
+  overflow: auto;
+}
+@container board (max-width:675px) {
+  .tt-board .tt-modes button {
+    padding: 5px;
+  }
+  .tt-modes button span {
+    display: none;
+  }
+  .tt-map-help {
+    display: none;
+  }
+  .tt-map-floor {
+    justify-content: center;
+  }
+}
+@container board (max-width:495px) {
+  .tt-brand {
+    font-size: 0;
+    gap: 0;
+  }
+  .tt-top {
+    padding-inline: 9px;
+    gap: 4px;
+  }
+  .tt-board .tt-repo {
+    padding-inline: 2px;
+  }
+  .tt-map-tools {
+    top: 10px;
+    left: 10px;
+    right: 10px;
+  }
+  .tt-map-find span {
+    display: none;
+  }
+  .tt-legend {
+    gap: 3px;
+  }
+  .tt-map-floor {
+    left: 4px;
+    right: 4px;
+    bottom: 8px;
+    font-size: 11px;
+  }
+}
+@container board (max-width:330px) {
+  .tt-top .tt-brand {
+    display: none;
+  }
+  .tt-top .tt-grow {
+    display: none;
+  }
+  .tt-board .tt-top .tt-repo {
+    flex: 1;
+  }
+  .tt-board .tt-modes button {
+    padding: 5px 4px;
+  }
+}
+@container bubble (max-height:365px) {
+  .tt-map-floor {
+    display: none;
+  }
+}

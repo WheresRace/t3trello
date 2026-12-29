@@ -1,0 +1,207 @@
+.tt-board .tt-card-actions,
+.tt-select-mark {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  z-index: 1;
+  color: var(--tt-muted);
+  border-radius: 5px;
+  line-height: 1;
+}
+.tt-select-mark {
+  pointer-events: none;
+}
+.tt-board .tt-card-actions:hover,
+.tt-board .tt-card-actions:focus-visible {
+  background: var(--tt-hover);
+  color: var(--tt-fg);
+}
+.tt-card-open > *:first-child {
+  max-width: calc(100% - 20px);
+}
+.tt-card[data-selected="true"] {
+  border-color: var(--tt-accent);
+  box-shadow: 0 0 0 1px var(--tt-accent);
+  background: color-mix(in srgb, var(--tt-card), var(--tt-accent) 7%);
+}
+.tt-card[data-selected="true"] .tt-select-mark,
+.tt-board .tt-multi[aria-pressed="true"] {
+  color: var(--tt-accent);
+}
+.tt-selection {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  border-block: 1px solid var(--tt-rule);
+  background: color-mix(in srgb, var(--tt-accent) 5%, transparent);
+  gap: 10px;
+  padding: 6px 14px;
+  font-size: 12px;
+}
+.tt-selection .tt-load {
+  font-size: 11.5px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.tt-menu-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  -webkit-app-region: no-drag;
+}
+.tt-menu {
+  display: flex;
+  flex-direction: column;
+  position: absolute;
+  width: min(208px, calc(100% - 12px));
+  max-height: calc(100% - 12px);
+  overflow: auto;
+  padding: 5px;
+  border: 1px solid color-mix(in srgb, var(--tt-fg) 14%, transparent);
+  border-radius: 10px;
+  background: var(--tt-popup);
+  box-shadow:
+    0 10px 35px #0004,
+    0 2px 10px #0002;
+}
+.tt-menu-label {
+  font-size: 11.5px;
+  color: var(--tt-muted);
+  padding: 6px 8px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  flex: none;
+}
+.tt-board .tt-menu button {
+  justify-content: flex-start;
+  padding: 8px;
+  gap: 10px;
+  font-size: 12.5px;
+}
+.tt-menu button:first-of-type {
+  color: var(--tt-accent);
+}
+.tt-menu button:hover,
+.tt-menu button:focus {
+  background: var(--tt-hover);
+  outline: none;
+}
+.tt-menu .tt-danger {
+  color: var(--tt-red);
+}
+.tt-rule {
+  height: 1px;
+  background: var(--tt-rule);
+  margin: 4px 2px;
+}
+.tt-task-list {
+  border: 1px solid var(--tt-rule);
+  border-radius: 9px;
+  max-height: 175px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.tt-task {
+  display: flex;
+  align-items: flex-start;
+  padding: 10px;
+  gap: 8px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.tt-task > div {
+  min-width: 0;
+  flex: 1;
+}
+.tt-task .tt-hint {
+  font-size: 11.5px;
+  margin-top: 3px;
+}
+.tt-task + .tt-task {
+  border-top: 1px solid var(--tt-rule);
+}
+.tt-task .tt-number {
+  font-size: 11px;
+}
+.tt-layout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  background: var(--tt-bg);
+  border-radius: 9px;
+}
+.tt-board .tt-layout button {
+  white-space: normal;
+  gap: 6px;
+  padding: 8px 5px;
+  font-size: 12px;
+  color: var(--tt-muted);
+}
+.tt-board .tt-layout [aria-pressed="true"] {
+  background: var(--tt-card);
+  color: var(--tt-accent);
+  box-shadow: 0 1px 3px #0002;
+}
+.tt-modal label .tt-hint {
+  font-weight: 400;
+}
+.tt-modal .tt-redirect {
+  color: var(--tt-amber);
+}
+.tt-reviewed summary {
+  cursor: pointer;
+  font-size: 12px;
+}
+.tt-reviewed summary + pre {
+  margin-top: 7px;
+}
+.tt-summary {
+  font-size: 14px;
+}
+.tt-board details.tt-reviewed:not([open]) {
+  display: block;
+}
+@container board (max-width:568px) {
+  .tt-multi span,
+  .tt-closed-count {
+    display: none;
+  }
+  .tt-update-bar {
+    gap: 4px;
+    padding-inline: 7px;
+  }
+  .tt-selection {
+    gap: 7px;
+    padding-inline: 8px;
+  }
+}
+@container board (max-width:420px) {
+  .tt-meter,
+  .tt-update-action span {
+    display: none;
+  }
+  .tt-board .tt-selection .tt-primary {
+    padding: 5px 8px;
+  }
+}
+@container board (max-width:321px) {
+  .tt-selection .tt-primary span {
+    display: none;
+  }
+  .tt-selection {
+    font-size: 11px;
+  }
+  .tt-board .tt-update-bar {
+    gap: 2px;
+  }
+  .tt-board .tt-update-bar > .tt-update-action {
+    padding-inline: 4px;
+  }
+}

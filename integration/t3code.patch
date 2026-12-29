@@ -1,0 +1,208 @@
+diff --git a/apps/web/src/closedViewStore.ts b/apps/web/src/closedViewStore.ts
+index a71e597a..039aca21 100644
+--- a/apps/web/src/closedViewStore.ts
++++ b/apps/web/src/closedViewStore.ts
+@@ -65,6 +65,7 @@ const isClosedViewEntry = (entry: unknown): entry is ClosedViewEntry => {
+     case "diff":
+     case "files":
+     case "pull-requests":
++    case "t3trello":
+     case "subagents":
+       return surface.id === surface.kind;
+     case "preview":
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+index b44df176..29d1e149 100644
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -4924,6 +4924,7 @@ export default function ChatView(props: ChatViewProps) {
+           onAddFiles={addFilesSurfaceStable}
+           onAddPullRequest={addPullRequestSurfaceStable}
+           onAddPullRequests={addPullRequestsSurfaceStable}
++          onAddBoard={() => useRightPanelStore.getState().open(activeThreadRef, "t3trello")}
+           onAddDevice={addDeviceSurfaceStable}
+           onAddSubagents={isServerThread ? addSubagentsSurfaceStable : undefined}
+           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}
+diff --git a/apps/web/src/components/RightPanelTabs.tsx b/apps/web/src/components/RightPanelTabs.tsx
+index a30422e3..ffcf915a 100644
+--- a/apps/web/src/components/RightPanelTabs.tsx
++++ b/apps/web/src/components/RightPanelTabs.tsx
+@@ -53,6 +53,7 @@ import {
+   FileDiff,
+   Files,
+   Globe2,
++  Columns3,
+   MessagesSquare,
+   Plus,
+   TerminalSquare,
+@@ -182,6 +183,7 @@ export interface RightPanelTabsProps {
+   onAddFiles: () => void;
+   onAddPullRequest: () => void;
+   onAddPullRequests: () => void;
++  onAddBoard?: (() => void) | undefined;
+   onAddDevice: () => void;
+   /** Absent where subagents are not offered (e.g. non-thread pages). */
+   onAddSubagents?: (() => void) | undefined;
+@@ -376,6 +378,7 @@ function RightPanelEmptyState(props: {
+   onAddFiles: () => void;
+   onAddPullRequest: () => void;
+   onAddPullRequests: () => void;
++  onAddBoard?: (() => void) | undefined;
+   onAddDevice: () => void;
+   /** Absent where subagents are not offered. */
+   onAddSubagents?: (() => void) | undefined;
+@@ -447,6 +450,19 @@ function RightPanelEmptyState(props: {
+       onPreload: preloadThreadPullRequestsPanel,
+       onClick: props.onAddPullRequests,
+     },
++    ...(props.onAddBoard
++      ? [
++          {
++            label: msg("T3trello"),
++            description: msg("Claim issues and track pull requests on a shared GitHub board."),
++            icon: Columns3,
++            shortcut: "K",
++            available: true,
++            disabledReason: "",
++            onClick: props.onAddBoard,
++          },
++        ]
++      : []),
+     {
+       label: msg("Device"),
+       description: msg("Watch an iOS Simulator or Android Emulator."),
+@@ -681,6 +697,8 @@ function surfaceTitle(
+       return `#${surface.number}`;
+     case "pull-requests":
+       return resolve(msg("Linked items"));
++    case "t3trello":
++      return resolve(msg("T3trello"));
+     case "subagents":
+       return resolve(msg("Subagents"));
+     case "issue":
+@@ -785,6 +803,8 @@ function SurfaceIcon({
+       );
+     case "pull-requests":
+       return <PullRequestGlyph.link className="size-3 shrink-0" />;
++    case "t3trello":
++      return <Columns3 className="size-3 shrink-0" />;
+     case "subagents":
+       return (
+         <>
+@@ -1413,6 +1433,18 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
+       onPreload: preloadThreadPullRequestsPanel,
+       onClick: props.onAddPullRequests,
+     },
++    ...(props.onAddBoard
++      ? [
++          {
++            label: msg("T3trello"),
++            icon: Columns3,
++            shortcut: "K",
++            available: true,
++            disabledReason: "",
++            onClick: props.onAddBoard,
++          },
++        ]
++      : []),
+     {
+       label: msg("Device"),
+       icon: Smartphone,
+@@ -1989,6 +2021,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
+             onAddFiles={props.onAddFiles}
+             onAddPullRequest={props.onAddPullRequest}
+             onAddPullRequests={props.onAddPullRequests}
++            onAddBoard={props.onAddBoard}
+             onAddDevice={props.onAddDevice}
+             onAddSubagents={props.onAddSubagents}
+             onAddSideChat={props.onAddSideChat}
+diff --git a/apps/web/src/components/chat/RightPanelSurfaceContent.tsx b/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
+index c22532ac..c02d8cc3 100644
+--- a/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
++++ b/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
+@@ -50,6 +50,7 @@ const FilePreviewPanel = lazy(() => import("../files/FilePreviewPanel"));
+ const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequestDetailPanel));
+ const IssueDetailPanel = lazy(() => trackRequiredChunkLoad(loadIssueDetailPanel));
+ const ThreadPullRequestsPanel = lazy(() => trackRequiredChunkLoad(loadThreadPullRequestsPanel));
++const TrelloPanel = lazy(() => trackRequiredChunkLoad(() => import("../t3trello/TrelloPanel")));
+ 
+ type RightPanelTerminalProps = Omit<
+   PersistentThreadTerminalPanelProps,
+@@ -258,6 +259,17 @@ export function RightPanelSurfaceContent(props: {
+           />
+         </Suspense>
+       );
++    case "t3trello":
++      return (
++        <Suspense fallback={<PullRequestDetailGhost />}>
++          <TrelloPanel
++            key={scopedThreadKey(threadRef)}
++            thread={threadRef}
++            projectId={props.files.projectId}
++            visible={visible && props.activeSurfaceId === surface.id}
++          />
++        </Suspense>
++      );
+     case "pull-requests":
+       return (
+         <Suspense fallback={null}>
+diff --git a/apps/web/src/lib/copyThreadReference.ts b/apps/web/src/lib/copyThreadReference.ts
+index 069e8090..870349b0 100644
+--- a/apps/web/src/lib/copyThreadReference.ts
++++ b/apps/web/src/lib/copyThreadReference.ts
+@@ -315,6 +315,7 @@ export function resolveActiveReferenceCopyTarget(
+         );
+       }
+       case "pull-requests":
++      case "t3trello":
+       case "subagents":
+       case "device":
+       case "terminal":
+diff --git a/apps/web/src/rightPanelStore.ts b/apps/web/src/rightPanelStore.ts
+index a9885f8a..fc9daa1b 100644
+--- a/apps/web/src/rightPanelStore.ts
++++ b/apps/web/src/rightPanelStore.ts
+@@ -28,6 +28,7 @@ const RIGHT_PANEL_KINDS = [
+   "terminal",
+   "pull-request",
+   "pull-requests",
++  "t3trello",
+   "subagents",
+   "issue",
+   "thread",
+@@ -92,6 +93,7 @@ export type RightPanelSurface =
+       detailTab?: PullRequestDetailTab;
+     }
+   | { id: "pull-requests"; kind: "pull-requests" }
++  | { id: "t3trello"; kind: "t3trello" }
+   | { id: "subagents"; kind: "subagents" }
+   /**
+    * An issue opened in the issues list's shared panel, or beside a thread. Like `pull-request`,
+@@ -359,6 +361,8 @@ const singletonSurface = (
+       return { id: "files", kind };
+     case "pull-requests":
+       return { id: "pull-requests", kind };
++    case "t3trello":
++      return { id: "t3trello", kind };
+     case "subagents":
+       return { id: "subagents", kind };
+     case "device":
+diff --git a/apps/web/src/routes/__root.tsx b/apps/web/src/routes/__root.tsx
+index c1e51217..3590147f 100644
+--- a/apps/web/src/routes/__root.tsx
++++ b/apps/web/src/routes/__root.tsx
+@@ -37,6 +37,7 @@ import { SnapShotCoordinator } from "../components/desktop/SnapShotCoordinator";
+ import { DesktopAppActivationCoordinator } from "../components/desktop/DesktopAppActivationCoordinator";
+ import { DesktopWebLinkCoordinator } from "../components/desktop/DesktopWebLinkCoordinator";
+ import { RunningThreadKeepAlive } from "../components/desktop/RunningThreadKeepAlive";
++import { PickupHost } from "../components/t3trello/PickupHost";
+ import { ReopenClosedViewShortcut } from "../components/ReopenClosedViewShortcut";
+ import { isShellLessPage } from "../components/sidebar/mainAppLocation";
+ import { ProjectCloneToastCoordinator } from "../components/ProjectCloneToastCoordinator";
+@@ -205,6 +206,7 @@ function RootRouteBranch() {
+         <DesktopWebLinkCoordinator />
+       ) : null}
+       {isElectron ? <RunningThreadKeepAlive /> : null}
++      {primaryEnvironmentAuthenticated ? <PickupHost /> : null}
+       <RelayClientInstallDialog />
+       <ConnectOnboardingDialog />
+       <SshPasswordPromptDialog />
