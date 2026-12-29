@@ -1,0 +1,300 @@
+/*! Adapted from Uiverse.io Galaxy (MIT). See THIRD-PARTY-NOTICES.txt. */
+
+/* From Uiverse.io by Pradeepsaranbishnoi - Tags: radio */
+.tt-levels {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  background-color: light-dark(#fff, var(--tt-well));
+  box-shadow:
+    0 0 1px 0 rgba(24, 94, 224, 0.15),
+    0 6px 12px 0 rgba(24, 94, 224, 0.15);
+  padding: 5px;
+  isolation: isolate;
+  border: 1px solid var(--tt-rule);
+  border-radius: 99px;
+}
+
+.tt-tab-row {
+  display: flex;
+  position: relative;
+}
+.tt-levels * {
+  z-index: 2;
+}
+
+.tt-levels input[type="radio"] {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  min-height: 0;
+  opacity: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.tt-board .tt-levels .tt-tab {
+  flex-direction: row;
+  flex: 1 1 0;
+  min-width: 0;
+  gap: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  line-height: 1.14;
+  text-align: center;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  color: var(--tt-muted);
+  font-weight: 500;
+  border-radius: 99px;
+  cursor: pointer;
+  transition: color 0.15s ease-in;
+}
+
+.tt-board .tt-levels input[type="radio"]:checked + label {
+  color: light-dark(#185ee0, var(--tt-accent));
+}
+
+.tt-levels input[data-level="1"]:checked ~ .tt-glider {
+  transform: translateX(0);
+}
+
+.tt-levels input[data-level="2"]:checked ~ .tt-glider {
+  transform: translateX(100%);
+}
+
+.tt-levels input[data-level="3"]:checked ~ .tt-glider {
+  transform: translateX(200%);
+}
+
+.tt-levels .tt-glider {
+  position: absolute;
+  display: flex;
+  inset: 0 auto 0 0;
+  width: calc(100% / var(--steps));
+  background-color: light-dark(#e6eef9, color-mix(in srgb, var(--tt-accent) 17%, var(--tt-popup)));
+  z-index: 1;
+  border-radius: 99px;
+  transition: transform 0.25s ease-out;
+}
+
+/* From Uiverse.io by LightAndy1  - Tags: simple, icon, input, dark, search */
+.tt-search-group {
+  display: flex;
+  line-height: 28px;
+  align-items: center;
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.tt-board .tt-search-group .tt-search-input {
+  font: inherit;
+  font-size: 13px;
+  width: 100%;
+  height: 39px;
+  min-width: 0;
+  padding: 0 13px;
+  padding-left: 2.5rem;
+  box-shadow:
+    0 0 0 1.5px light-dark(#d9dcea, #373844),
+    0 0 25px -17px #000;
+  border: 0;
+  border-radius: 12px;
+  background-color: light-dark(#fafbfe, #16171d);
+  outline: none;
+  color: var(--tt-fg);
+  transition:
+    box-shadow 0.2s,
+    transform 0.25s cubic-bezier(0.19, 1, 0.22, 1);
+  cursor: text;
+  z-index: 0;
+}
+
+.tt-board .tt-search-group .tt-search-input::placeholder {
+  color: light-dark(#646575, #bdbecb);
+}
+
+.tt-board .tt-search-group .tt-search-input:hover {
+  box-shadow:
+    0 0 0 2.5px light-dark(#c0c4d9, #484955),
+    0px 0px 25px -15px #000;
+}
+
+.tt-board .tt-search-group .tt-search-input:active {
+  transform: scale(0.985);
+}
+
+.tt-board .tt-search-group .tt-search-input:focus {
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--tt-accent) 74%, transparent);
+  outline: none;
+}
+
+.tt-search-group .tt-search-icon {
+  position: absolute;
+  left: 1rem;
+  fill: light-dark(#646575, #bdbecb);
+  width: 1rem;
+  height: 1rem;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* From Uiverse.io by cssbuttons-io - Tags: checkbox, squishy */
+.tt-pickup .tt-cbx {
+  position: relative;
+  top: 1px;
+  flex: 0 0 17px;
+  width: 17px;
+  height: 17px;
+  border: 1px solid var(--tt-faint);
+  border-radius: 5px;
+  vertical-align: middle;
+  transition: background 0.1s ease;
+  cursor: pointer;
+  display: block;
+}
+
+.tt-pickup .tt-cbx:after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 5px;
+  width: 5px;
+  height: 9px;
+  opacity: 0;
+  transform: rotate(45deg) scale(0);
+  border-right: 2px solid #fff;
+  border-bottom: 2px solid #fff;
+  transition:
+    opacity 0.3s,
+    transform 0.3s ease;
+  transition-delay: 0.15s;
+}
+
+.tt-pickup input:checked + .tt-cbx {
+  border-color: transparent;
+  background: #6871f1;
+  animation: tt-jelly 0.6s ease;
+}
+
+.tt-pickup input:checked + .tt-cbx:after {
+  opacity: 1;
+  transform: rotate(45deg) scale(1);
+}
+
+@keyframes tt-jelly {
+  from {
+    transform: scale(1, 1);
+  }
+
+  30% {
+    transform: scale(1.25, 0.75);
+  }
+
+  40% {
+    transform: scale(0.75, 1.25);
+  }
+
+  50% {
+    transform: scale(1.15, 0.85);
+  }
+
+  65% {
+    transform: scale(0.95, 1.05);
+  }
+
+  75% {
+    transform: scale(1.05, 0.95);
+  }
+
+  to {
+    transform: scale(1, 1);
+  }
+}
+
+/* Extend the original three positions for providers with more effort levels. */
+.tt-levels input[data-level="4"]:checked ~ .tt-glider {
+  transform: translateX(300%);
+}
+.tt-levels input[data-level="5"]:checked ~ .tt-glider {
+  transform: translateX(400%);
+}
+.tt-board .tt-levels input:focus-visible + label,
+.tt-pickup input:focus-visible + .tt-cbx {
+  outline: 2px solid var(--tt-accent);
+  outline-offset: 1px;
+}
+.tt-levels .tt-tab:hover {
+  background: var(--tt-hover);
+}
+.tt-levels:has(.tt-tab-row:nth-child(2)) {
+  border-radius: 17px;
+  gap: 3px;
+}
+.tt-board .tt-levels .tt-tab:hover {
+  color: var(--tt-fg);
+}
+.tt-levels input:disabled + label,
+.tt-pickup input:disabled + .tt-cbx {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.tt-board .tt-search .tt-search-input {
+  height: 30px;
+  border-radius: 9px;
+  font-size: 12px;
+}
+.tt-board .tt-search-group:has(kbd) .tt-search-input {
+  padding-right: 48px;
+}
+.tt-search-group kbd {
+  position: absolute;
+  right: 10px;
+  font: 10px var(--tt-mono);
+  color: var(--tt-muted);
+  border-radius: 5px;
+  border: 1px solid var(--tt-rule);
+  background: var(--tt-hover);
+  padding: 3px 5px;
+  pointer-events: none;
+}
+.tt-modal label.tt-pickup {
+  position: relative;
+}
+.tt-modal .tt-pickup input[type="checkbox"] {
+  position: absolute;
+  top: 11px;
+  left: 0;
+  width: 17px;
+  min-height: 17px;
+  height: 17px;
+  z-index: 1;
+  opacity: 0;
+  padding: 0;
+  cursor: pointer;
+}
+@container (max-width: 365px) {
+  .tt-board .tt-levels .tt-tab {
+    font-size: 11.5px;
+  }
+  .tt-levels:has(input[data-level="4"]) .tt-strength {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tt-board .tt-levels :is(.tt-glider, .tt-tab),
+  .tt-board .tt-search-group .tt-search-input,
+  .tt-board .tt-pickup .tt-cbx,
+  .tt-board .tt-pickup .tt-cbx::after {
+    animation: none;
+    transition: none;
+    transition-delay: 0s;
+  }
+  .tt-board .tt-search-group .tt-search-input:active {
+    transform: none;
+  }
+}

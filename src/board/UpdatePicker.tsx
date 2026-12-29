@@ -9,6 +9,8 @@ import {
   SquareCheck,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { SearchField } from "./SearchField";
+import { Windowed } from "./Windowed";
 import { KindIcon } from "./Cards";
 import { Modal, Warning } from "./Modal";
 import { laneOf, laneTitle, matches, noFilters, same, type GitHub, type Repo } from "./model.ts";
@@ -53,8 +55,22 @@ export function UpdateBar({
       {update && (
         <div
           className="tt-progress"
-          title={done + " completed · " + closed + " closed · " + missing + " unavailable"}
+          role="status"
+          aria-live="polite"
+          title={
+            done +
+            " completed · " +
+            closed +
+            " closed · " +
+            missing +
+            (state.syncing ? " loading" : " unavailable")
+          }
         >
+          {missing > 0 && state.syncing && (
+            <span className="tt-meter tt-fetch-meter">
+              <i style={{ width: (100 * cards.length) / update.members.length + "%" }} />
+            </span>
+          )}
           {!!total && !missing && (
             <span className="tt-meter">
               <i style={{ width: (100 * done) / total + "%" }} />
@@ -62,7 +78,11 @@ export function UpdateBar({
           )}
           <span>
             {missing > 0
-              ? cards.length + "/" + update.members.length + " loaded"
+              ? (state.syncing ? "Loading " : "") +
+                cards.length +
+                "/" +
+                update.members.length +
+                (state.syncing ? "" : " loaded")
               : !total && !closed
                 ? "No cards"
                 : done + "/" + total + " done"}
@@ -210,15 +230,12 @@ export function UpdateMembers({
               update.number +
               ". Removing a card leaves the issue or pull request unchanged."}
       </p>
-      <label>
-        <input
-          type="search"
-          aria-label="Find cards"
-          placeholder="Search cards by name or #number"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-      </label>
+      <SearchField
+        aria-label="Find cards"
+        placeholder="Search cards by name or #number"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
       {writable && (
         <div className="tt-scopes" role="group" aria-label="Show update candidates">
           <button aria-pressed={!onlySelected} onClick={() => setOnlySelected(false)}>
@@ -231,41 +248,42 @@ export function UpdateMembers({
       )}
       <div className="tt-members tt-update-list">
         {!cards.length && <p className="tt-hint">No matching cards loaded.</p>}
-        {cards.map((card) => {
-          const checked = selected.has(card.number);
-          const Mark = checked ? SquareCheck : Square;
-          return (
-            <button
-              className="tt-member tt-update-row"
-              key={card.number}
-              aria-pressed={checked}
-              aria-label={"Include #" + card.number + " " + card.title}
-              disabled={!writable || busy}
-              onClick={() =>
-                setMembers(
-                  checked
-                    ? members.filter((item) => item.number !== card.number)
-                    : [...members, { number: card.number, kind: card.kind }],
-                )
-              }
-            >
-              <Mark size={16} />
-              <span className="tt-update-row-title" dir="auto">
-                {card.title}
-              </span>
-              <KindIcon card={card} />
-              <small>{laneTitle(laneOf(card))}</small>
-            </button>
-          );
-        })}
-        {state.more && (
-          <button
-            className="tt-load"
-            disabled={state.syncing || busy}
-            onClick={() => void state.refresh(true)}
-          >
-            {state.syncing ? "Loading…" : "Load older cards"}
-          </button>
+        <Windowed
+          items={cards}
+          estimate={58}
+          gap={3}
+          render={(card) => {
+            const checked = selected.has(card.number);
+            const Mark = checked ? SquareCheck : Square;
+            return (
+              <button
+                className="tt-member tt-update-row"
+                key={card.number}
+                aria-pressed={checked}
+                aria-label={"Include #" + card.number + " " + card.title}
+                disabled={!writable || busy}
+                onClick={() =>
+                  setMembers(
+                    checked
+                      ? members.filter((item) => item.number !== card.number)
+                      : [...members, { number: card.number, kind: card.kind }],
+                  )
+                }
+              >
+                <Mark size={16} />
+                <span className="tt-update-row-title" dir="auto">
+                  {card.title}
+                </span>
+                <KindIcon card={card} />
+                <small>{laneTitle(laneOf(card))}</small>
+              </button>
+            );
+          }}
+        />
+        {state.syncing && (
+          <p className="tt-hint" role="status">
+            Loading older cards…
+          </p>
         )}
       </div>
       {state.dialogError && <Warning>{state.dialogError}</Warning>}

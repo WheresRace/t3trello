@@ -8,7 +8,16 @@ import {
   type Detail,
   type GitHub,
 } from "./model.ts";
-import { checkedPlan, modelName, readPlan, sameModel, type Choice, type Plan } from "./plans.ts";
+import {
+  checkedPlan,
+  modelName,
+  readPlan,
+  sameModel,
+  routeOf,
+  choiceFor,
+  type Choice,
+  type Plan,
+} from "./plans.ts";
 import type { Job, Pickups, Receipt, Target } from "./pickup.ts";
 
 export type TaskOptions = {
@@ -18,17 +27,19 @@ export type TaskOptions = {
   usePlans: boolean;
   model: Choice | undefined;
   note: string;
+  connections?: Choice[] | undefined;
 };
 export type Outcome = { job: Job; receipt?: Receipt; error?: string };
 
-export async function loadTasks(api: GitHub, cards: Card[]) {
+export async function loadTasks(api: GitHub, cards: Card[], signal?: AbortSignal) {
   const details: Detail[] = new Array(cards.length);
   let cursor = 0;
   async function read() {
     while (cursor < cards.length) {
+      signal?.throwIfAborted();
       const i = cursor++;
       const card = cards[i]!;
-      const detail = await readCard(api, card);
+      const detail = await readCard(api, card, signal);
       if (
         detail.url !== card.url ||
         detail.number !== card.number ||
@@ -53,7 +64,7 @@ function solo(model: Choice | undefined): Plan {
   if (!model) throw new Error("Choose a connected T3 model.");
   return {
     mode: "sequential",
-    steps: [{ driver: model.driver, model: model.model, role: "Lead", instructions: "" }],
+    steps: [{ ...routeOf(model), role: "Lead", instructions: "" }],
   };
 }
 
@@ -142,7 +153,21 @@ export function makeJobs(
         throw new Error(
           "Check the model plan on #" + card.number + " or choose one model for this run.",
         );
-      const plan = checkedPlan((options.usePlans && savedPlan(card)) || solo(options.model));
+      const saved = options.usePlans && savedPlan(card);
+      const plan = checkedPlan(
+        saved
+          ? {
+              mode: saved.mode,
+              steps: saved.steps.map((step) => {
+                const picked =
+                  options.connections?.find((m) => sameModel(m, step)) ??
+                  choiceFor(target.models, step);
+                return picked ? { ...step, instanceId: picked.instanceId } : step;
+              }),
+            }
+          : solo(options.model),
+        true,
+      );
       target.binding(plan);
       return plan;
     });

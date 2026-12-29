@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   addAssignee,
   changeOwner,
@@ -6,6 +6,7 @@ import {
   describeError,
   moveIssue,
   readCard,
+  requestReviewer,
 } from "./actions.ts";
 import {
   laneOf,
@@ -19,6 +20,8 @@ import {
   type Detail,
   type GitHub,
   type Issue,
+  type PullDetail,
+  type Reviewer,
   type Lane,
   type Method,
   type NewIssue,
@@ -28,12 +31,12 @@ import {
   cardsInUpdate,
   editable,
   newUpdate,
-  parseUpdate,
-  readMembers,
   saveMembers,
   type Member,
   type Update,
 } from "./updates.ts";
+import { syncBoard } from "./sync.ts";
+import { summary } from "./cache.ts";
 import { pickupEvent, pickupMessage, type Pickups, type PickupState } from "./pickup.ts";
 import { savePlan, withPlan, type Plan } from "./plans.ts";
 import type { IssueDetail } from "./model.ts";
@@ -42,11 +45,12 @@ type View =
   | { kind: "new" }
   | { kind: "updates" }
   | { kind: "members"; update: Update }
+  | { kind: "assign"; card: Card }
   | { kind: "loading"; card: Card }
   | { kind: "detail"; card: Detail; destination?: Lane };
 
 type Notice = { text: string; error?: boolean };
-const empty: Snapshot = { cards: [], updates: [], warnings: [], more: false, viewer: null };
+const empty: Snapshot = { cards: [], updates: [], warnings: [], viewer: null };
 
 function readSelection(key: string | null) {
   if (!key) return null;
@@ -76,7 +80,10 @@ export function useBoard(
   const [view, setView] = useState<View | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
-  const pages = useRef(1);
+  const [cached, setCached] = useState(false);
+  const active = useRef(false);
+  const repository = view?.kind === "members";
+  const detailRead = useRef<AbortController | null>(null);
   const reading = useRef<AbortController | null>(null);
   const dialogId = useRef(0);
   const locked = useRef(false);
@@ -84,74 +91,116 @@ export function useBoard(
   const confirmed = useRef(new Map<number, { card: Card; until: number }>());
 
   const refresh = useCallback(
-    async (nextPage = false) => {
-      if (nextPage) pages.current++;
+    async (force = false) => {
+      if (!visible || !active.current || document.hidden) return;
       reading.current?.abort();
       const reader = new AbortController();
       reading.current = reader;
       setSyncing(true);
       try {
-        const [result, tracking] = await Promise.all([
-          github.list(pages.current, reader.signal),
-          selection === null ? null : github.issue(selection).then(parseUpdate),
-        ]);
-        if (reader.signal.aborted) return;
-        if (tracking) {
-          const { extra, failed, more } = await readMembers(
-            github,
-            tracking,
-            result.cards,
-            pages.current,
-            reader.signal,
-          );
-          if (reader.signal.aborted) return;
-          result.cards.push(...extra);
-          result.more ||= more;
-          if (failed)
-            result.warnings.push(
-              "Couldn’t load " + failed + " update card" + (failed === 1 ? "." : "s."),
-            );
-          if (!result.updates.some((group) => group.number === tracking.number))
-            result.updates.unshift(tracking);
-        }
-        const cards = new Map(result.cards.map((c) => [c.number, c]));
-        for (const [number, local] of confirmed.current) {
-          const listed = cards.get(number);
-          if (Date.now() > local.until || (listed && listed.updatedAt > local.card.updatedAt)) {
-            confirmed.current.delete(number);
-          } else cards.set(number, local.card);
-        }
-        setUpdate(tracking);
-        setSnapshot({ ...result, cards: visibleCards([...cards.values()]) });
-        setSyncedAt(new Date());
-        setFailure(null);
+        await syncBoard({
+          github,
+          selection,
+          repository,
+          force,
+          signal: reader.signal,
+          publish({ snapshot: result, tracking, cached }) {
+            if (reader.signal.aborted || reading.current !== reader) return;
+            let cards = result.cards;
+            if (confirmed.current.size) {
+              const byNumber = new Map(cards.map((c) => [c.number, c]));
+              for (const [number, local] of confirmed.current) {
+                const listed = byNumber.get(number);
+                if (
+                  Date.now() > local.until ||
+                  (listed && listed.updatedAt > local.card.updatedAt)
+                ) {
+                  confirmed.current.delete(number);
+                } else if (
+                  repository ||
+                  !tracking ||
+                  tracking.members.some((m) => m.number === number)
+                ) {
+                  byNumber.set(number, local.card);
+                }
+              }
+              cards = visibleCards([...byNumber.values()]);
+            }
+            setUpdate(tracking);
+            setSnapshot({ ...result, cards });
+            setCached(cached);
+            setSyncedAt(new Date());
+            setFailure(null);
+          },
+        });
       } catch (error) {
-        if (!reader.signal.aborted) setFailure(describeError(error));
+        if (!reader.signal.aborted && reading.current === reader) {
+          setFailure(describeError(error));
+          if (
+            /account changed|different update|more than one account/i.test(describeError(error))
+          ) {
+            confirmed.current.clear();
+            setSnapshot(empty);
+            setUpdate(null);
+            setSyncedAt(null);
+            setCached(false);
+          }
+        }
       } finally {
-        if (!reader.signal.aborted) {
+        if (reading.current === reader) {
           reading.current = null;
           setSyncing(false);
         }
+        reader.abort();
       }
     },
-    [github, selection],
+    [github, selection, repository, visible],
   );
 
   useEffect(() => {
-    if (!visible) return;
+    active.current = visible;
+    if (!visible) {
+      setSyncing(false);
+      return;
+    }
     const reload = () => {
-      if (!document.hidden && !reading.current && !locked.current) void refresh();
+      if (document.hidden) {
+        reading.current?.abort();
+        reading.current = null;
+        setSyncing(false);
+      } else if (!reading.current && !locked.current) void refresh();
     };
     reload();
     if (!sample) document.addEventListener("visibilitychange", reload);
     const timer = sample ? undefined : window.setInterval(reload, 60_000);
     return () => {
+      active.current = false;
       document.removeEventListener("visibilitychange", reload);
       window.clearInterval(timer);
       reading.current?.abort();
       reading.current = null;
     };
   }, [visible, sample, refresh]);
+
+  // A parked surface can live for the duration of a T3 thread. Keep unsaved
+  // dialogs intact but release idle board history, which can be read from disk.
+  useEffect(() => {
+    if (!visible && !busy && !view) {
+      setSnapshot(empty);
+      setUpdate(null);
+      setSyncedAt(null);
+      setCached(false);
+      confirmed.current.clear();
+    }
+  }, [visible, busy, view]);
+
+  useEffect(
+    () => () => {
+      detailRead.current?.abort();
+      dialogId.current++;
+    },
+    [github],
+  );
 
   useEffect(() => {
     if (sample || !visible) return;
@@ -178,7 +227,10 @@ export function useBoard(
   }, [notice]);
 
   const remember = (card: Card) => {
-    if (!sample) confirmed.current.set(card.number, { card, until: Date.now() + 30_000 });
+    if (!sample) {
+      card = summary(card);
+      confirmed.current.set(card.number, { card, until: Date.now() + 30_000 });
+    }
     setSnapshot((previous) => ({
       ...previous,
       cards: visibleCards([card, ...previous.cards.filter((item) => item.number !== card.number)]),
@@ -188,6 +240,8 @@ export function useBoard(
   function close() {
     if (locked.current) return;
     dialogId.current++;
+    detailRead.current?.abort();
+    detailRead.current = null;
     setView(null);
     setDialogError(null);
   }
@@ -196,8 +250,9 @@ export function useBoard(
     if (number === selection) return;
     reading.current?.abort();
     reading.current = null;
-    pages.current = 1;
+    setCached(false);
     setSelection(number);
+    setSnapshot(empty);
     setUpdate(null);
     setNotice(null);
     setFailure(null);
@@ -215,11 +270,14 @@ export function useBoard(
   async function show(card: Card, destination?: Lane) {
     if (locked.current) return;
     const id = ++dialogId.current;
+    detailRead.current?.abort();
+    const controller = new AbortController();
+    detailRead.current = controller;
     setDialogError(null);
     setNotice(null);
     setView({ kind: "loading", card });
     try {
-      const detail = await readCard(github, card);
+      const detail = await readCard(github, card, controller.signal);
       if (id !== dialogId.current) return;
       remember(detail);
       if (detail.kind === "issue" && detail.viewer) {
@@ -231,8 +289,9 @@ export function useBoard(
         ...(destination && validMove(detail, destination) ? { destination } : {}),
       });
     } catch (error) {
-      if (id !== dialogId.current) return;
-      setDialogError(describeError(error));
+      if (id === dialogId.current) setDialogError(describeError(error));
+    } finally {
+      if (detailRead.current === controller) detailRead.current = null;
     }
   }
 
@@ -370,9 +429,9 @@ export function useBoard(
     });
   }
 
-  async function startPickup(card: IssueDetail, expected: PickupState | undefined) {
+  async function startPickup(card: IssueDetail, expected: PickupState | undefined, plan: Plan) {
     try {
-      const result = await queue.arm(card, expected);
+      const result = await queue.arm(card, expected, plan);
       return {
         card: result.issue,
         message: pickupMessage(card.number, result.state, sample),
@@ -399,7 +458,7 @@ export function useBoard(
       )
         throw new Error("Pickup changed. Review the issue again before saving.");
       const saved = await savePlan(github, card, plan);
-      if (pickup) return startPickup(saved, expected);
+      if (pickup) return startPickup(saved, expected, plan);
       return { card: saved, message: "Updated model plan for #" + card.number };
     });
   }
@@ -471,7 +530,7 @@ export function useBoard(
                 "Created #" + number + ". Verify the new issue and enable Pickup from the card.",
             };
           }
-          return startPickup(card, undefined);
+          return startPickup(card, undefined, plan);
         }
         return { card, message: "Created #" + number };
       } catch {
@@ -505,10 +564,15 @@ export function useBoard(
     });
   }
 
+  const scopedCards = useMemo(
+    () =>
+      selection === null ? snapshot.cards : update ? cardsInUpdate(snapshot.cards, update) : [],
+    [selection, snapshot.cards, update],
+  );
   return {
     ...snapshot,
-    cards:
-      selection === null ? snapshot.cards : update ? cardsInUpdate(snapshot.cards, update) : [],
+    cards: scopedCards,
+    cached,
     repositoryCards: snapshot.cards,
     selection,
     update,
@@ -519,6 +583,18 @@ export function useBoard(
       if (locked.current) return;
       close();
       switchUpdate(number);
+    },
+    requestReview: (pr: PullDetail, reviewer: Reviewer) => {
+      void write(pr.number, async () => {
+        await requestReviewer(github, pr, reviewer);
+        return { message: "Requested a review of #" + pr.number + " from @" + reviewer.login };
+      });
+    },
+    pickAssignee: (card: Card) => {
+      if (locked.current) return;
+      setDialogError(null);
+      setNotice(null);
+      setView({ kind: "assign", card });
     },
     browseUpdates: () => {
       setNotice(null);

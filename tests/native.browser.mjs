@@ -152,10 +152,13 @@ try {
   await labels.locator("option").nth(1).waitFor({ state: "attached" });
   console.log("GitHub labels loaded", (await labels.locator("option").count()) - 1);
   await modal.getByRole("button", { name: "Add model" }).click();
+  await modal.getByRole("button", { name: "Model 1", exact: true }).click();
   const modelOptions = modal
-    .getByRole("combobox", { name: "Model 1", exact: true })
-    .locator("option");
-  console.log("Connected model choices in isolated profile", (await modelOptions.count()) - 1);
+    .getByRole("option")
+    .filter({ has: modal.page().locator(".tt-provider-mark") });
+  assert.ok((await modelOptions.count()) > 0);
+  console.log("Connected model choices in isolated profile", await modelOptions.count());
+  await page.keyboard.press("Escape");
   assert.equal(await modal.getByLabel("Pickup", { exact: true }).isChecked(), false);
   await button("Cancel").click();
   const surfaceButton = (name) => board.getByRole("button", { name, exact: true });
@@ -171,7 +174,12 @@ try {
   await surfaceButton("Board").click();
   await board.locator(".tt-card").first().click({ button: "right" });
   await board.getByRole("menuitem", { name: "Start task", exact: true }).click();
-  await modal.getByLabel("Project", { exact: true }).waitFor();
+  await modal.getByRole("button", { name: "Project", exact: true }).waitFor();
+  await modal.getByRole("button", { name: "Launch model" }).click();
+  await snap("connections");
+  await page.keyboard.press("Escape");
+  assert.equal(await modal.locator(".tt-warning").count(), 0);
+  await snap("launcher");
   await surfaceButton("Cancel").click();
   console.log(
     "Live graph, expand, launch preview and default-off Pickup verified without writes or agent runs",

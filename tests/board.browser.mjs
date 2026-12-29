@@ -47,6 +47,28 @@ try {
   await card(128, "todo").waitFor();
   assert.equal(await page.locator(".tt-card").count(), 15);
   await snap("board");
+  await button("Request review for #127").click();
+  await dialog.getByLabel("Find reviewer").fill("sam");
+  await dialog.getByRole("button", { name: "@sam", exact: true }).click();
+  await button("Cancel").click();
+  await card(127).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Request review…" }).click();
+  const sam = dialog.getByRole("button", { name: "@sam", exact: true });
+  await sam.waitFor();
+  assert.equal(await sam.isEnabled(), true);
+  assert.equal(await dialog.getByRole("button", { name: "@nina", exact: true }).count(), 0);
+  await sam.click();
+  await snap("review-request");
+  await button("Request review from @sam").click();
+  await dialog.waitFor({ state: "hidden" });
+  await button("Request review for #127").click();
+  await sam.waitFor();
+  assert.equal(await sam.isDisabled(), true);
+  await button("Cancel").click();
+  assert.equal(await card(127).locator(".tt-owner").getAttribute("title"), "Author @nina");
+  await page.reload();
+  await card(128, "todo").waitFor();
+  console.log("PR reviewer selection, cancel, confirmation and author preservation passed");
   await button("Switch update, All updates").click();
   await button("Update 3").click();
   await page.getByText("2/8 done").waitFor();
@@ -94,7 +116,8 @@ try {
   await button("Add model").click();
   await dialog.getByLabel("Instructions 1").fill("Only include user-facing changes.");
   await button("Add model").click();
-  await dialog.getByLabel("Model 2", { exact: true }).selectOption("1");
+  await button("Model 2").click();
+  await dialog.getByRole("option", { name: /Reviewer/ }).click();
   await dialog.getByLabel("Role 2").fill("Fact check");
   await dialog.getByLabel("Coordination").selectOption("parallel");
   await dialog.getByLabel("Pickup", { exact: true }).check();
@@ -142,8 +165,76 @@ try {
 
   await card(128).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Start task" }).click();
-  await dialog.getByLabel("Project", { exact: true }).selectOption("sample-mobile");
-  await dialog.getByLabel("Launch model").selectOption({ index: 2 });
+  await button("Project").click();
+  await dialog.getByRole("option", { name: /Orbit Mobile/ }).click();
+  assert.deepEqual(
+    await dialog
+      .locator(".tt-tab-row")
+      .evaluateAll((rows) => rows.map((row) => row.querySelectorAll("label").length)),
+    [4, 3],
+  );
+  await dialog
+    .locator(".tt-tab")
+    .filter({ hasText: /^Persistent$/ })
+    .click();
+  assert.equal(await dialog.getByRole("radio", { name: "Persistent" }).isChecked(), true);
+  assert.equal(await dialog.locator(".tt-tab-row").last().locator(".tt-glider").count(), 1);
+  await dialog
+    .locator(".tt-tab")
+    .filter({ hasText: /^High$/ })
+    .click();
+  const high = dialog.getByRole("radio", { name: "High", exact: true });
+  assert.equal(await high.isChecked(), true);
+  await high.press("ArrowRight");
+  assert.equal(
+    await dialog.getByRole("radio", { name: "Extra high", exact: true }).isChecked(),
+    true,
+  );
+  await page.keyboard.press("ArrowLeft");
+  assert.equal(await high.isChecked(), true);
+  await page.waitForFunction(() => {
+    const tab = document.querySelector(".tt-levels input:checked + label");
+    const glider = document.querySelector(".tt-glider");
+    return (
+      tab &&
+      glider &&
+      Math.abs(glider.getBoundingClientRect().x - tab.getBoundingClientRect().x) < 1
+    );
+  });
+  await page.evaluate(async () => {
+    await Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.target?.closest(".tt-levels"))
+        .map((a) => a.finished.catch(() => {})),
+    );
+  });
+  await snap("launch-high");
+  await page.setViewportSize({ width: 355, height: 537 });
+  const launchButton = button("Simulate 1 chat");
+  const rect = await launchButton.boundingBox();
+  assert.ok(
+    rect && rect.y + rect.height <= 537 && rect.x >= 0 && rect.x + rect.width <= 355,
+    "Start button is off-screen",
+  );
+  await snap("compact-launch");
+  await page.setViewportSize({ width: 1080, height: 812 });
+  await button("Launch model").click();
+  await dialog.getByLabel("Search models or providers").fill("test");
+  await page.waitForFunction(
+    () =>
+      Number.parseFloat(
+        getComputedStyle(document.querySelector(".tt-switch-search input")).paddingRight,
+      ) > 35,
+  );
+  await snap("model-switch");
+  await page.keyboard.press("Enter");
+  assert.match(await button("Launch model").innerText(), /Tester/);
+  assert.equal(await dialog.locator(".tt-levels").count(), 0);
+  await button("Launch model").click();
+  await page.keyboard.press("Escape");
+  await button("Launch model").waitFor();
+  assert.equal(await dialog.locator(".tt-switch-panel").count(), 0);
   await dialog.getByLabel("Extra instructions").fill("Check narrow screens.");
   await dialog.locator("summary").click();
   assert.match(await dialog.locator("pre").innerText(), /Check narrow screens/);
@@ -211,13 +302,27 @@ try {
   );
   await page.reload();
   await card(128, "todo").waitFor();
+  await button("Assign #128").click();
+  await dialog.getByLabel("Find assignee").fill("ni");
+  await dialog.getByRole("button", { name: "@nina", exact: true }).click();
+  await snap("assign");
+  await button("Assign @nina").click();
+  await card(128).locator('.tt-owner[title="Assigned to @nina"]').waitFor();
+  await button("Actions for #124").click();
+  await page.getByRole("menuitem", { name: "Assign to…" }).click();
+  await dialog.getByRole("button", { name: "@alex", exact: true }).click();
+  await button("Assign @alex").click();
+  await page.locator('.tt-card[data-number="124"][data-mine=true]').waitFor();
+  await page.reload();
+  await card(128, "todo").waitFor();
   await button("Pickup settings").click();
   const auto = dialog.getByLabel("Auto-pick up assigned");
   assert.equal(await auto.isChecked(), false);
   await auto.check();
   await dialog.getByLabel("Project goal").fill("Improve the game invite flow and mobile search.");
   await dialog.locator("summary").click();
-  await dialog.getByLabel("Allow another model").selectOption("1");
+  await button("Allow another model").click();
+  await dialog.getByRole("option", { name: /Reviewer/ }).click();
   await button("Enable Pickup").click();
   await dialog.waitFor({ state: "hidden" });
   assert.equal(await button("Pickup settings").getAttribute("aria-pressed"), "true");
@@ -267,8 +372,8 @@ try {
 
   await card(122).getByRole("button").first().click();
   await button("Add assignee").click();
-  await dialog.getByRole("combobox", { name: "Choose assignee" }).selectOption("alex");
-  await button("Assign").click();
+  await dialog.getByRole("button", { name: "@alex", exact: true }).click();
+  await button("Assign @alex").click();
   await dialog.waitFor({ state: "hidden" });
   assert.equal(
     await card(122).locator(".tt-owner").getAttribute("title"),
@@ -315,7 +420,8 @@ try {
   assert.equal(await button("Add card").isEnabled(), false);
   await title.fill("Add shared Saved views");
   await dialog.getByLabel("Description").fill("Remember labels and project filters.");
-  await dialog.getByRole("combobox", { name: "Assignee" }).selectOption("alex");
+  await button("Assignee").click();
+  await dialog.getByRole("option", { name: /@alex/ }).click();
   await dialog.getByRole("combobox", { name: "Labels" }).selectOption("Design");
   await button("Add card").click();
   await card(129, "doing").waitFor();

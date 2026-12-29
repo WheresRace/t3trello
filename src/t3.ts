@@ -31,6 +31,7 @@ import {
   type Method,
   type Pull,
   type PullDetail,
+  type PageCursors,
   type Repo,
 } from "./board/model.ts";
 
@@ -84,6 +85,16 @@ function pullCard(item: PullRequestListEntry | PullRequestDetail): Pull {
 function pullDetails(item: PullRequestDetail): PullDetail {
   return {
     ...pullCard(item),
+    reviewerAccess: {
+      allowed: !!(
+        item.capabilities.reviewers?.request &&
+        item.capabilities.reviewers.listCandidates &&
+        item.viewerPermissions.requestReviewers
+      ),
+      search: !!item.capabilities.reviewers?.searchCandidates,
+      viewer: item.viewer ?? null,
+    },
+    reviewers: item.reviewers ?? [],
     sha: item.headSha ?? null,
     body: item.body,
     queued: Boolean(item.autoMergeEnabled || item.mergeQueue),
@@ -157,118 +168,138 @@ export function nativeGitHub(
       }
       throw new Error("Too many assigned issues to verify the full list. Auto-pickup is paused.");
     },
-    async list(pages, signal) {
+    cacheScope: JSON.stringify([
+      environmentId,
+      projectId,
+      host.toLowerCase(),
+      repo.name.toLowerCase(),
+    ]),
+    // A continuation reads only the streams that still have pages. "all" is newest first,
+    // so transitions between draft, merged and closed cannot create duplicate streams.
+    async list(cursor, signal) {
+      signal.throwIfAborted();
       const cards = new Map<number, Card>();
       const warnings = new Set<string>();
-      let viewer: string | null = null;
-      let more = false;
+      const next: PageCursors = {};
+      const viewers = new Map<string, string>();
       let answers = 0;
-      const readIssues = async (state: "open" | "closed" | "all") => {
-        let cursors: Readonly<Record<string, string>> | undefined;
-        for (let page = 0; page < pages; page++) {
-          const result = unwrap(
-            await runAtomCommand(
-              registry,
-              issues.listPage,
-              {
-                environmentId,
-                input: {
-                  projectId,
-                  host,
-                  state,
-                  limit: state === "all" ? 100 : state === "open" ? 75 : 20,
-                  ...(state === "all" ? { query: "T3trello" } : {}),
-                  ...(cursors ? { cursors } : { refresh: true }),
-                },
-              },
-              { ...options, signal },
-            ),
-          );
-          answers++;
-          for (const error of result.errors) warnings.add(error.message);
-          for (const row of result.entries) {
-            if (row.tracker === "github" && same(row.host, host) && same(row.scope, repo.name)) {
-              const card = issueCard(row);
-              if (state === "all" && !updateRef(card)) continue;
-              if (!cards.has(card.number) || cards.get(card.number)!.updatedAt < card.updatedAt)
-                cards.set(card.number, card);
-            }
-          }
-          cursors = result.nextCursors;
-          if (!Object.keys(cursors).length) return;
-        }
-        more = true;
+      const account = (login: string | null | undefined) => {
+        if (login) viewers.set(login.toLowerCase(), login);
       };
-      const readPulls = async (state: "open" | "merged" | "closed") => {
-        let cursors: Readonly<Record<string, string>> | undefined;
-        for (let page = 0; page < pages; page++) {
-          const atom = pulls.list({
-            environmentId,
-            input: {
-              projectId,
-              host,
-              state,
-              limit: state === "open" ? 50 : 20,
-              ...(cursors ? { cursors } : {}),
+      const add = (card: Card) => {
+        const current = cards.get(card.number);
+        if (!current || current.updatedAt < card.updatedAt) cards.set(card.number, card);
+      };
+      const readIssues = async (stream: "issues" | "updates") => {
+        const cursors = cursor?.[stream];
+        if (cursor && !cursors) return;
+        const result = unwrap(
+          await runAtomCommand(
+            registry,
+            issues.listPage,
+            {
+              environmentId,
+              input: {
+                projectId,
+                host,
+                state: "all",
+                limit: 100,
+                ...(stream === "updates" ? { query: "T3trello" } : {}),
+                ...(cursors ? { cursors } : { refresh: true }),
+              },
             },
-          });
-          const result = unwrap(
-            await executeAtomQuery(registry, pullRequestHostAnswer(atom), {
-              ...options,
-              signal,
-              refresh: true,
-            }),
-          );
-          answers++;
-          for (const error of result.errors) warnings.add(error.message);
-          for (const row of result.entries) {
-            if (
-              row.provider === "github" &&
-              same(row.host, host) &&
-              same(row.repository, repo.name)
-            ) {
-              viewer ??= row.viewer ?? null;
-              const card = pullCard(row);
-              if (!cards.has(card.number) || cards.get(card.number)!.updatedAt < card.updatedAt)
-                cards.set(card.number, card);
-            }
-          }
-          viewer ??= result.viewers[host] ?? null;
-          cursors = result.nextCursors;
-          if (!Object.keys(cursors).length) return;
+            { ...options, signal },
+          ),
+        );
+        signal.throwIfAborted();
+        answers++;
+        for (const error of result.errors) warnings.add(error.message);
+        for (const row of result.entries) {
+          if (row.tracker !== "github" || !same(row.host, host) || !same(row.scope, repo.name))
+            continue;
+          const card = issueCard(row);
+          if (stream === "issues" || updateRef(card)) add(card);
         }
-        more = true;
+        if (!result.errors.length && Object.keys(result.nextCursors).length)
+          next[stream] = result.nextCursors;
+      };
+      const readPulls = async () => {
+        const cursors = cursor?.pulls;
+        if (cursor && !cursors) return;
+        const atom = pulls.list({
+          environmentId,
+          input: {
+            projectId,
+            host,
+            state: "all",
+            limit: 90,
+            ...(cursors ? { cursors } : {}),
+          },
+        });
+        const result = unwrap(
+          await executeAtomQuery(registry, pullRequestHostAnswer(atom), {
+            ...options,
+            signal,
+            refresh: true,
+          }),
+        );
+        signal.throwIfAborted();
+        answers++;
+        for (const error of result.errors) warnings.add(error.message);
+        for (const row of result.entries) {
+          if (
+            row.provider !== "github" ||
+            !same(row.host, host) ||
+            !same(row.repository, repo.name)
+          )
+            continue;
+          account(row.viewer);
+          add(pullCard(row));
+        }
+        if (!viewers.size) account(result.viewers[host]);
+        if (!result.errors.length && Object.keys(result.nextCursors).length)
+          next.pulls = result.nextCursors;
+        else if (!result.errors.length && result.truncated)
+          warnings.add("GitHub returned a partial PR list without a next page.");
       };
       const reads = await Promise.allSettled([
-        readIssues("open"),
-        readIssues("closed"),
-        readIssues("all"),
-        readPulls("open"),
-        readPulls("merged"),
-        readPulls("closed"),
+        readIssues("issues"),
+        readIssues("updates"),
+        readPulls(),
       ]);
+      signal.throwIfAborted();
       for (const read of reads)
         if (read.status === "rejected") warnings.add(describeError(read.reason));
-      if (!answers) throw new Error([...warnings].join(" "));
-      if (!viewer && !signal.aborted) {
-        const first = [...cards.values()].find((card) => card.kind === "issue");
+      if (!answers) throw new Error([...warnings].join(" ") || "No GitHub pages were available.");
+      if (viewers.size > 1)
+        throw new Error("GitHub returned more than one account. Refresh the board.");
+      let viewer: string | null = viewers.values().next().value ?? null;
+      const entries = [...cards.values()];
+      if (!cursor && !viewer) {
+        const first = entries.find((card) => card.kind === "issue");
         if (first)
-          viewer = await api.issue(first.number).then(
+          viewer = await api.issue(first.number, signal).then(
             (item) => item.viewer,
             () => null,
           );
+        signal.throwIfAborted();
       }
-      const entries = [...cards.values()];
       const updates = entries
         .map(updateRef)
         .filter((ref) => ref !== null)
         .sort((a, b) => b.number - a.number);
-      return { cards: visibleCards(entries), updates, viewer, more, warnings: [...warnings] };
+      return { cards: visibleCards(entries), updates, viewer, next, warnings: [...warnings] };
     },
-    async issue(number) {
+    async issue(number, signal) {
       const atom = issues.detail({ environmentId, input: issueRef(number) });
       issues.oweDetailRefresh(registry, atom);
-      const item = unwrap(await executeAtomQuery(registry, atom, { ...options, refresh: true }));
+      const item = unwrap(
+        await executeAtomQuery(registry, atom, {
+          ...options,
+          ...(signal ? { signal } : {}),
+          refresh: true,
+        }),
+      );
       return {
         ...issueCard(item),
         body: item.body,
@@ -283,7 +314,7 @@ export function nativeGitHub(
         },
       };
     },
-    async pull(number) {
+    async pull(number, signal) {
       const atom = pulls.detail({
         environmentId,
         input: { ...pullRef(number), allowStale: false },
@@ -292,17 +323,44 @@ export function nativeGitHub(
         unwrap(
           await executeAtomQuery(registry, pullRequestHostAnswer(atom), {
             ...options,
+            ...(signal ? { signal } : {}),
             refresh: true,
           }),
         ),
       );
     },
-    async candidates() {
+    async reviewers(number, query, signal) {
+      const input = pullRef(number);
+      const atom = query
+        ? pulls.reviewerSearch({ environmentId, input: { ...input, query } })
+        : pulls.reviewerCandidates({ environmentId, input });
+      return unwrap(
+        await executeAtomQuery(registry, atom, {
+          ...options,
+          ...(signal ? { signal } : {}),
+          refresh: true,
+        }),
+      );
+    },
+    async requestReview(number, { id, kind }) {
+      unwrap(
+        await runAtomCommand(
+          registry,
+          pulls.requestReviewers,
+          {
+            environmentId,
+            input: { ...pullRef(number), reviewers: [{ id, kind }], requested: true },
+          },
+          options,
+        ),
+      );
+    },
+    async candidates(signal) {
       const result = unwrap(
         await executeAtomQuery(
           registry,
           issues.candidates({ environmentId, input: scope }),
-          options,
+          signal ? { ...options, signal } : options,
         ),
       );
       return { people: result.assignees, labels: result.labels };

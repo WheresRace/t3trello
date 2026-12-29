@@ -2,14 +2,17 @@ import { useState } from "react";
 import { Bot, Check, ChevronUp, Copy, Plus, X } from "lucide-react";
 import { describeError } from "./actions.ts";
 import { Warning } from "./Modal";
+import { ModelSwitch } from "./ModelSwitch";
 import { issueLane, type IssueDetail } from "./model.ts";
 import { pickupBlocker, pickupMessage } from "./pickup.ts";
 import {
   checkedPlan,
+  choiceFor,
   maxModels,
   modelName,
   readPlan,
   sameModel,
+  routeOf,
   workPrompt,
   type Plan,
   type Choice,
@@ -19,15 +22,14 @@ import type { BoardState } from "./useBoard";
 
 function newStep(length: number, model: Choice | undefined): Step {
   return {
-    driver: model?.driver ?? "",
-    model: model?.model ?? "",
+    ...(model ? routeOf(model) : { driver: "", model: "" }),
     role: ["Implement", "Review", "Test"][length] ?? "Contribute",
     instructions: "",
   };
 }
 function validation(state: BoardState, plan: Plan) {
   try {
-    state.queue.validate(checkedPlan(plan));
+    state.queue.validate(checkedPlan(plan, true));
     return "";
   } catch (error) {
     return describeError(error);
@@ -134,26 +136,27 @@ export function PlanEditor({
                 </button>
               )}
             </div>
-            <select
-              aria-label={"Model " + n}
-              disabled={disabled}
-              value={index}
-              onChange={(e) => {
-                const choice = models[Number(e.target.value)];
-                change(i, { driver: choice?.driver ?? "", model: choice?.model ?? "" });
-              }}
-            >
-              {models.map((m, j) => (
-                <option key={j} value={j}>
-                  {m.name} · {modelName(m)}
-                </option>
-              ))}
-              <option value={-1}>
-                {step.driver && index === -1
-                  ? modelName(step) + " · unavailable"
-                  : "Enter a model name…"}
-              </option>
-            </select>
+            <ModelSwitch
+              label={"Model " + n}
+              models={readOnly ? models.filter((m) => sameModel(m, step)) : models}
+              disabled={busy}
+              value={step}
+              hideEffort={!!readOnly}
+              change={(choice) =>
+                change(i, {
+                  driver: choice.driver,
+                  model: choice.model,
+                  instanceId: choice.instanceId,
+                  effort: readOnly ? step.effort : choice.effort,
+                })
+              }
+              allowText={
+                readOnly
+                  ? undefined
+                  : () =>
+                      change(i, { driver: "", model: "", instanceId: undefined, effort: undefined })
+              }
+            />
             {index === -1 && (
               <input
                 aria-label={"Model name " + n}
@@ -208,6 +211,7 @@ export function PlanEditor({
             setPickup(e.target.checked);
           }}
         />
+        <span className="tt-cbx" aria-hidden="true" />
         <span>
           <strong>Pickup</strong>{" "}
           <span className="tt-local">{state.sample ? "Simulated" : "This device"}</span>
@@ -319,6 +323,16 @@ export function IssuePlan({ card, state }: { card: IssueDetail; state: BoardStat
               setExpected(status);
               if (!hasPlan)
                 setPlan({ mode: "sequential", steps: [newStep(0, state.queue.models[0])] });
+              else
+                setPlan({
+                  ...original.plan,
+                  steps: original.plan.steps.map((step) => {
+                    const connection = choiceFor(state.queue.models, step);
+                    return connection?.instanceId
+                      ? { ...step, instanceId: connection.instanceId }
+                      : step;
+                  }),
+                });
               setEditing(true);
             }}
           >
@@ -385,6 +399,7 @@ export function IssuePlan({ card, state }: { card: IssueDetail; state: BoardStat
             disabled={busy}
             onChange={() => state.stopPickup(card)}
           />
+          <span className="tt-cbx" aria-hidden="true" />
           <span>
             <strong>Pickup</strong>
             <span className="tt-hint">Waiting for To do on this device. Uncheck to cancel.</span>

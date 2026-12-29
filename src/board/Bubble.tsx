@@ -74,7 +74,8 @@ export function Bubble({ state, github, shown, drag, controls, launch }: Props) 
   const moved = useRef(false);
   useEffect(() => {
     let live = true;
-    void github.candidates().then(
+    const controller = new AbortController();
+    void github.candidates(controller.signal).then(
       (result) => {
         if (live) {
           setCandidates(result.people);
@@ -87,6 +88,7 @@ export function Bubble({ state, github, shown, drag, controls, launch }: Props) 
     );
     return () => {
       live = false;
+      controller.abort();
     };
   }, [github, retry]);
   useLayoutEffect(() => {

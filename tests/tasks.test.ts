@@ -107,7 +107,7 @@ test("cancel remaining launches and reject unavailable, duplicate and closed car
 
 test("the graph has one leaf per open card, links both owners, and moves children with their portrait", async () => {
   const api = sampleGitHub();
-  const { cards, viewer } = await api.list(1, new AbortController().signal);
+  const { cards, viewer } = await api.list(undefined, new AbortController().signal);
   const team = teamFor((await api.candidates()).people, cards, viewer);
   const alex = team.find((n) => n.person.login === "alex")!;
   assert.equal(mayAssign(alex, await api.issue(128)), true);

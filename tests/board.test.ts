@@ -266,7 +266,7 @@ test("moving PRs between progress and review changes draft status, never closes 
 
 test("filter by person, label, type and search in one pass", async () => {
   const api: GitHub = sampleGitHub();
-  const { cards, viewer } = await api.list(1, new AbortController().signal);
+  const { cards, viewer } = await api.list(undefined, new AbortController().signal);
   const found = cards.filter((c) =>
     matches(
       c,

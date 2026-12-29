@@ -58,7 +58,11 @@ export type IssueDetail = Issue & {
   linked: readonly { number: number; title: string; url: string; repository: string }[];
 };
 
+export type Reviewer = Person & { id: string; kind: "user" | "team"; isRequested: boolean };
+export type ReviewerList = { candidates: readonly Reviewer[]; truncated: boolean };
 export type PullDetail = Pull & {
+  reviewerAccess: { allowed: boolean; search: boolean; viewer: string | null };
+  reviewers: readonly Person[];
   body: string;
   sha: string | null;
   allowed: readonly PullAction["action"][];
@@ -74,9 +78,13 @@ export type Snapshot = {
   cards: Card[];
   updates: UpdateRef[];
   viewer: string | null;
-  more: boolean;
+
   warnings: string[];
 };
+export type PageCursors = Partial<
+  Record<"issues" | "updates" | "pulls", Readonly<Record<string, string>>>
+>;
+export type BoardPage = Snapshot & { next: PageCursors };
 export type NewIssue = { title: string; body: string; labels: string[]; assignees: string[] };
 export type IssueFields = { labels?: string[]; assignees?: string[]; body?: string };
 export type PullAction =
@@ -84,11 +92,16 @@ export type PullAction =
   | { action: "merge"; method: Method; sha: string; base: string };
 
 export interface GitHub {
-  list(pages: number, signal: AbortSignal): Promise<Snapshot>;
+  cacheScope?: string;
+  list(cursor: PageCursors | undefined, signal: AbortSignal): Promise<BoardPage>;
   assigned(viewer: string): Promise<Issue[]>;
-  issue(number: number): Promise<IssueDetail>;
-  pull(number: number): Promise<PullDetail>;
-  candidates(): Promise<{ people: readonly Person[]; labels: readonly Label[] }>;
+  issue(number: number, signal?: AbortSignal): Promise<IssueDetail>;
+  pull(number: number, signal?: AbortSignal): Promise<PullDetail>;
+  reviewers(number: number, query?: string, signal?: AbortSignal): Promise<ReviewerList>;
+  requestReview(number: number, person: Reviewer): Promise<void>;
+  candidates(
+    signal?: AbortSignal,
+  ): Promise<{ people: readonly Person[]; labels: readonly Label[] }>;
   create(input: NewIssue): Promise<number>;
   update(number: number, fields: IssueFields): Promise<void>;
   setState(number: number, name: string): Promise<void>;
@@ -205,6 +218,23 @@ export function visibleCards(cards: Card[]) {
 
 export function owners(card: Card) {
   return card.kind === "issue" ? card.assignees : card.author ? [card.author] : [];
+}
+
+export function myPriority(card: Card, viewer: string | null) {
+  const lane = laneOf(card);
+  return (
+    (lane === "todo" || lane === "doing") &&
+    (owners(card).some((p) => same(p.login, viewer)) || (card.kind === "pr" && card.requested))
+  );
+}
+
+// Both groups retain their existing sort order.
+export function prioritizeMine(cards: Card[], viewer: string | null) {
+  if (!viewer) return cards;
+  const mine: Card[] = [],
+    rest: Card[] = [];
+  for (const card of cards) (myPriority(card, viewer) ? mine : rest).push(card);
+  return [...mine, ...rest];
 }
 
 export type Filters = {

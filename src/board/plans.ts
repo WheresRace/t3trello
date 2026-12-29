@@ -1,7 +1,26 @@
 import { same, type GitHub, type IssueDetail } from "./model.ts";
 
-export type Model = { driver: string; model: string };
-export type Choice = Model & { name: string };
+// The connection is local to this T3 environment. Only the portable model and effort
+// may be requested in a GitHub description.
+export type Model = {
+  driver: string;
+  model: string;
+  effort?: string | undefined;
+  instanceId?: string | undefined;
+};
+export type Reasoning = {
+  id: string;
+  current?: string | undefined;
+  options: readonly { id: string; label: string; description?: string | undefined }[];
+};
+export type Choice = Model & {
+  name: string;
+  providerName?: string | undefined;
+  accentColor?: string | undefined;
+  badge?: string | undefined;
+  reasoning?: Reasoning | undefined;
+  preferred?: boolean | undefined;
+};
 export type Step = Model & { role: string; instructions: string };
 export type Plan = { mode: "sequential" | "parallel"; steps: Step[] };
 export const blankPlan: Plan = { mode: "sequential", steps: [] };
@@ -12,7 +31,22 @@ const end = "<!-- /t3trello:plan -->";
 const title = "### Model plan";
 const fence = "```";
 export const sameModel = (a: Model, b: Model) => a.driver === b.driver && a.model === b.model;
-export const modelName = (m: Model) => (m.driver ? m.driver + " / " : "") + m.model;
+export const sameChoice = (a: Model, b: Model) => sameModel(a, b) && a.instanceId === b.instanceId;
+export const modelName = (m: Model) =>
+  (m.driver ? m.driver + " / " : "") + m.model + (m.effort ? " · " + m.effort : "");
+export function routeOf({ driver, model, instanceId, effort }: Model): Model {
+  return { driver, model, ...(instanceId ? { instanceId } : {}), ...(effort ? { effort } : {}) };
+}
+export function choiceFor(models: Choice[], request?: Model) {
+  if (!request) return;
+  const matches = models.filter((choice) => sameModel(choice, request));
+  const match = request.instanceId
+    ? matches.find((choice) => choice.instanceId === request.instanceId)
+    : matches.length === 1
+      ? matches[0]
+      : matches.find((choice) => choice.preferred);
+  return match && { ...match, effort: request.effort };
+}
 
 function field(value: unknown, limit: number, optional = false, multiline = false) {
   if (
@@ -32,7 +66,7 @@ function field(value: unknown, limit: number, optional = false, multiline = fals
 }
 
 // Allow only the fields rendered in the editor. Local provider IDs and Pickup are never published.
-export function checkedPlan(value: unknown): Plan {
+export function checkedPlan(value: unknown, local = false): Plan {
   const input = value as Plan;
   if (
     !input ||
@@ -47,12 +81,20 @@ export function checkedPlan(value: unknown): Plan {
     steps: input.steps.map((row) => {
       if (
         !row ||
-        Object.keys(row).some((key) => !["driver", "model", "role", "instructions"].includes(key))
+        Object.keys(row).some(
+          (key) =>
+            !["driver", "model", "role", "instructions", "effort"].includes(key) &&
+            !(local && key === "instanceId"),
+        )
       )
         throw new Error("Unknown model plan field.");
       return {
         driver: field(row.driver, 120, true),
         model: field(row.model, 256),
+        ...(row.effort !== undefined ? { effort: field(row.effort, 100) } : {}),
+        ...(local && row.instanceId !== undefined
+          ? { instanceId: field(row.instanceId, 512) }
+          : {}),
         role: field(row.role, 80),
         instructions: field(row.instructions, 2400, true, true),
       };
@@ -63,7 +105,10 @@ export function checkedPlan(value: unknown): Plan {
 export function withPlan(description: string, input: Plan) {
   if (/<!--\s*\/?t3trello:plan/i.test(description))
     throw new Error("Remove the reserved model plan markers from the description.");
-  const plan = checkedPlan(input);
+  const plan = checkedPlan({
+    ...input,
+    steps: input.steps.map(({ instanceId: _local, ...shared }) => shared),
+  });
   if (!plan.steps.length) return description;
   const block = [start, title, fence + "json", JSON.stringify(plan, null, 2), fence, end].join(
     "\n",

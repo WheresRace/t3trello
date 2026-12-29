@@ -188,3 +188,29 @@ test("claim-time content edits, partial claim and failed linking are handled exp
   await link.queue.check(128);
   assert.equal(link.jobs.length, 1);
 });
+
+test("each role keeps its local connection across a restart while GitHub holds only the portable plan", async () => {
+  const { api, card, runner, journal, queue, jobs } = await rig();
+  const approved: Plan = {
+    ...plan,
+    steps: plan.steps.map((step, i) => ({
+      ...step,
+      instanceId: "local-connection-" + i,
+      effort: i ? "low" : "high",
+    })),
+  };
+  const saved = await savePlan(api, card, approved);
+  assert.doesNotMatch(saved.body, /instanceId|local-connection/);
+  assert.equal(readPlan(saved.body).plan.steps[0]?.effort, "high");
+  runner.binding = (plan) =>
+    JSON.stringify(plan.steps.map(({ instanceId, effort }) => [instanceId, effort]));
+  await api.setState(card.number, "In review");
+  await queue.arm(await api.issue(card.number), undefined, approved);
+  assert.equal(jobs.length, 0);
+  await api.setState(card.number, "Todo");
+  const restarted = pickups(api, runner, "project", journal);
+  await restarted.check(card.number);
+  assert.equal(jobs.length, 1);
+  assert.deepEqual(jobs[0]?.plan, approved);
+  assert.doesNotMatch(jobs[0]!.text, /local-connection|instanceId/);
+});

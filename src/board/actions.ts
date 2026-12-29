@@ -19,6 +19,7 @@ import {
   type OpenLane,
   type PullDetail,
   type PullAction,
+  type Reviewer,
 } from "./model.ts";
 
 export const describeError = (error: unknown) =>
@@ -26,8 +27,10 @@ export const describeError = (error: unknown) =>
     ? error.message
     : "GitHub couldn’t complete this action. Refresh and try again.";
 
-export function readCard(github: GitHub, card: Card): Promise<Detail> {
-  return card.kind === "issue" ? github.issue(card.number) : github.pull(card.number);
+export function readCard(github: GitHub, card: Card, signal?: AbortSignal): Promise<Detail> {
+  return card.kind === "issue"
+    ? github.issue(card.number, signal)
+    : github.pull(card.number, signal);
 }
 
 function members(issue: Issue) {
@@ -52,6 +55,32 @@ function checkCurrent(shown: Card, fresh: Card) {
   ) {
     throw new Error("A teammate changed this card. Refresh the board before trying again.");
   }
+}
+
+// Only add one explicitly confirmed reviewer. Existing requests and PR authors are untouched.
+export async function requestReviewer(github: GitHub, shown: PullDetail, selected: Reviewer) {
+  const latest = await github.pull(shown.number);
+  checkCurrent(shown, latest);
+  if (
+    latest.state !== "open" ||
+    latest.sha !== shown.sha ||
+    shown.reviewerAccess.viewer !== latest.reviewerAccess.viewer
+  )
+    throw Error("This PR or GitHub account changed. Check it before requesting a review.");
+  if (!latest.reviewerAccess.allowed)
+    throw Error("Your GitHub account can’t request a review on this PR.");
+  if (selected.kind === "user" && same(selected.login, latest.author?.login))
+    throw Error("Choose a reviewer other than the PR author.");
+  let list = await github.reviewers(latest.number);
+  const match = (r: Reviewer) =>
+    r.id === selected.id && r.kind === selected.kind && same(r.login, selected.login);
+  if (list.truncated && latest.reviewerAccess.search && !list.candidates.some(match))
+    list = await github.reviewers(latest.number, selected.login);
+  const candidate = list.candidates.find(match);
+  if (!candidate) throw Error("That reviewer is no longer available. Reopen the picker.");
+  if (candidate.isRequested)
+    throw Error("A review has already been requested from @" + candidate.login + ".");
+  await github.requestReview(latest.number, candidate);
 }
 
 function fallbackLabels(issue: Issue, to: OpenLane, assigned: boolean) {

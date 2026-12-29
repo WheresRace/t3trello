@@ -17,9 +17,27 @@ import { sameModel, type Choice } from "./plans.ts";
 
 function demoTarget(id: string, name: string): Target {
   const models: Choice[] = [
-    { driver: "demo", model: "builder", name: "Builder" },
-    { driver: "demo", model: "reviewer", name: "Reviewer" },
-    { driver: "demo", model: "tester", name: "Tester" },
+    {
+      driver: "demo",
+      model: "builder",
+      name: "Builder",
+      providerName: "Orbit",
+      reasoning: {
+        id: "reasoningEffort",
+        current: "medium",
+        options: [
+          { id: "low", label: "Low" },
+          { id: "medium", label: "Medium" },
+          { id: "high", label: "High" },
+          { id: "xhigh", label: "Extra high" },
+          { id: "max", label: "Max" },
+          { id: "ultra", label: "Ultra" },
+          { id: "persistent", label: "Persistent" },
+        ],
+      },
+    },
+    { driver: "demo", model: "reviewer", name: "Reviewer", providerName: "Orbit" },
+    { driver: "demo", model: "tester", name: "Tester", providerName: "Orbit" },
   ];
   return {
     id,
@@ -122,6 +140,8 @@ function pull(
     sha: "a19c43e62989b898b88f1252993bcbfc5a13d188",
     checks: waiting ? "pending" : "passing",
     review: waiting ? "review-required" : status === "draft" ? null : "approved",
+    reviewerAccess: { allowed: true, search: false, viewer },
+    reviewers: waiting ? [person(viewer)] : [],
     requested: waiting,
     mergeability: "mergeable",
     queued: false,
@@ -257,16 +277,15 @@ export type SampleTeam = { people: Person[]; viewAs: (login: string) => void };
 export function sampleGitHub(initial: Detail[] = examples()): GitHub & { team: SampleTeam } {
   let profile = viewer;
   const db = new Map(initial.map((item) => [item.number, structuredClone(item)]));
-  const requested = new Set(
-    initial.filter((item) => item.kind === "pr" && item.requested).map((item) => item.number),
-  );
   const get = (number: number) => {
     const result = db.get(number);
     if (!result) throw new Error("Sample card missing.");
     const card = structuredClone(result);
     if (card.kind === "issue" && card.viewer) card.viewer = profile;
-    if (card.kind === "pr")
-      card.requested = profile === viewer && requested.has(number) && card.state === "open";
+    if (card.kind === "pr") {
+      card.reviewerAccess.viewer = profile;
+      card.requested = card.state === "open" && card.reviewers.some((p) => same(p.login, profile));
+    }
     return card;
   };
   const put = (item: Detail) => db.set(item.number, { ...item, updatedAt: minutesAgo(0) });
@@ -296,7 +315,7 @@ export function sampleGitHub(initial: Detail[] = examples()): GitHub & { team: S
           .filter((entry) => entry !== null)
           .sort((a, b) => b.number - a.number),
         viewer: profile,
-        more: false,
+        next: {},
         warnings: [],
       };
     },
@@ -309,6 +328,26 @@ export function sampleGitHub(initial: Detail[] = examples()): GitHub & { team: S
       const item = get(number);
       if (item.kind !== "pr") throw new Error("Expected a pull request.");
       return item;
+    },
+    async reviewers(number) {
+      const pr = get(number);
+      if (pr.kind !== "pr") throw Error("Expected a pull request.");
+      return {
+        truncated: false,
+        candidates: people
+          .filter((p) => !same(p.login, pr.author?.login))
+          .map((p) => ({
+            ...p,
+            kind: "user" as const,
+            id: p.login,
+            isRequested: pr.reviewers.some((r) => same(p.login, r.login)),
+          })),
+      };
+    },
+    async requestReview(number, person) {
+      const pr = get(number);
+      if (pr.kind !== "pr" || pr.state !== "open") throw Error("Expected an open pull request.");
+      put({ ...pr, reviewers: [...pr.reviewers, { login: person.login }] });
     },
     async candidates() {
       return { people, labels: Object.values(tags) };

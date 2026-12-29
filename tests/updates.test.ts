@@ -62,7 +62,7 @@ test("closing a PR never merges, reopening restores its former review or draft l
 
 test("updates share issues and PRs across users, keep trackers out, and exclude canceled cards from progress", async () => {
   const api = sampleGitHub();
-  const all = await api.list(1, new AbortController().signal);
+  const all = await api.list(undefined, new AbortController().signal);
   assert.equal(all.cards.length, 15);
   assert.deepEqual(
     all.updates.map((u) => u.name),
@@ -118,17 +118,20 @@ test("off-page members are fetched directly with bounded reads and partial failu
   const api = sampleGitHub();
   const group = parseUpdate(await api.issue(103));
   const signal = new AbortController().signal;
-  const extra = await readMembers(api, group, [await api.issue(128)], 1, signal);
-  assert.equal(extra.extra.length, 8);
+  let delivered = 0;
+  const extra = await readMembers(api, group, [await api.issue(128)], signal, (cards) => {
+    delivered += cards.length;
+    assert.ok(cards.every((c) => !("body" in c)));
+  });
+  assert.equal(delivered, 8);
   assert.equal(extra.failed, 0);
-  assert.equal(extra.more, false);
+  assert.equal(extra.stopped, false);
   const large = {
     ...group,
     members: Array.from({ length: 29 }, (_, i) => ({ number: 1500 + i, kind: "issue" as const })),
   };
-  const missing = await readMembers(api, large, [], 1, signal);
-  assert.equal(missing.failed, 20);
-  assert.equal(missing.more, true);
-  const canceled = await readMembers(api, group, [], 1, AbortSignal.abort());
-  assert.deepEqual(canceled.extra, []);
+  const missing = await readMembers(api, large, [], signal);
+  assert.equal(missing.failed, 12);
+  assert.equal(missing.stopped, true);
+  await readMembers(api, group, [], AbortSignal.abort(), () => assert.fail("canceled"));
 });

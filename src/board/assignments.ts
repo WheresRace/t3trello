@@ -1,7 +1,7 @@
 import { moveIssue } from "./actions.ts";
 import { issueLane, same, type GitHub, type IssueDetail } from "./model.ts";
 import type { Journal, Runner } from "./pickup.ts";
-import type { Model, Plan } from "./plans.ts";
+import { routeOf, type Model, type Plan } from "./plans.ts";
 import { reviewAssignment, topics, type Rules } from "./review.ts";
 
 export type Activity = {
@@ -21,7 +21,7 @@ type Settings = Rules & {
 const maxHistory = 60;
 const asPlan = (m: Model): Plan => ({
   mode: "sequential",
-  steps: [{ driver: m.driver, model: m.model, role: "Implement", instructions: "" }],
+  steps: [{ ...routeOf(m), role: "Implement", instructions: "" }],
 });
 const unchanged = (a: IssueDetail, b: IssueDetail) =>
   a.title === b.title &&
@@ -67,7 +67,7 @@ export function assignments(api: GitHub, runner: Runner, journal: Journal, prefi
       throw new Error("Name the project features or areas that are in scope.");
     if (!Number.isInteger(limit) || limit < 1 || limit > 10)
       throw new Error("Choose a limit of 1–10 starts per hour.");
-    const allowed = input.allowed.map(({ driver, model }) => ({ driver, model }));
+    const allowed = input.allowed.map(routeOf);
     if (!allowed.length || allowed.length > 12)
       throw new Error("Choose a default model and up to eleven more models.");
     const routes = routing(allowed);

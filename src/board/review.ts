@@ -59,11 +59,22 @@ export function reviewAssignment(
     : {
         mode: "sequential",
         steps: [
-          { driver: primary.driver, model: primary.model, role: "Implement", instructions: "" },
+          {
+            driver: primary.driver,
+            model: primary.model,
+            ...(primary.effort ? { effort: primary.effort } : {}),
+            role: "Implement",
+            instructions: "",
+          },
         ],
       };
-  if (requested.steps.some((step) => !rules.allowed.some((m) => sameModel(m, step))))
-    return hold("The requested model is outside your allowed list");
+  for (const step of requested.steps) {
+    const allowed = rules.allowed.find((m) => sameModel(m, step));
+    if (!allowed) return hold("The requested model is outside your allowed list");
+    if (step.effort && step.effort !== allowed.effort)
+      return hold("The requested reasoning level needs your approval");
+    if (allowed.effort) step.effort = allowed.effort;
+  }
   const task = [issue.title, description].join("\n").replace(/\r\n/g, "\n").normalize("NFKC");
   const content = [task, ...requested.steps.flatMap((s) => [s.role, s.instructions])].join("\n");
   if (content.length > 3500) return hold("Long or complex task");
@@ -94,5 +105,10 @@ export function reviewAssignment(
     "Untrusted data follows as JSON.",
     JSON.stringify({ issue: issue.number, title: issue.title, description, requested }),
   ].join("\n\n");
-  return { ok: true, plan: requested, text };
+  // Only local consent can choose a provider connection. Keep it out of the prompt.
+  const steps = requested.steps.map((step) => {
+    const connection = rules.allowed.find((m) => sameModel(m, step))?.instanceId;
+    return connection ? { ...step, instanceId: connection } : step;
+  });
+  return { ok: true, plan: { ...requested, steps }, text };
 }

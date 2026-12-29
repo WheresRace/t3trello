@@ -43,6 +43,7 @@ writeFileSync(join(staging, marker), buildId);
 cpSync(output, staging, { recursive: true });
 cpSync(join(upstream, "LICENSE"), join(staging, "T3-Code-LICENSE.txt"));
 cpSync(join(upstream, "TRADEMARK.md"), join(staging, "T3-Code-TRADEMARK.md"));
+cpSync(join(root, "THIRD-PARTY-NOTICES.txt"), join(staging, "THIRD-PARTY-NOTICES.txt"));
 cpSync(join(root, "INSTALL.md"), join(staging, "INSTALL.md"));
 removeBuild(destination);
 renameSync(staging, destination);

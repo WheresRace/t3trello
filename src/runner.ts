@@ -3,6 +3,7 @@ import {
   IssueTrackerKind,
   type EnvironmentId,
   type ServerProvider,
+  type ModelSelection,
   type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -17,7 +18,36 @@ import { threadEnvironment } from "~/state/threads";
 import { readableFailure } from "../pullRequest/pullRequestDetail.logic";
 import type { ProjectRepo } from "./t3";
 import type { Target } from "./board/pickup.ts";
-import { modelName, sameModel, type Choice, type Plan } from "./board/plans.ts";
+import { modelName, sameModel, type Choice, type Plan, type Reasoning } from "./board/plans.ts";
+
+const effortKeys = [
+  "reasoningEffort",
+  "effort",
+  "reasoning",
+  "variant",
+  "reasoning_effort",
+  "thinking_level",
+  "thought_level",
+  "thinking",
+];
+function reasoning(model: ServerProvider["models"][number]): Reasoning | undefined {
+  const controls = (model.capabilities?.optionDescriptors ?? []).filter((d) => d.type === "select");
+  const descriptor =
+    controls.find((d) => d.role === "reasoning") ??
+    effortKeys.map((id) => controls.find((d) => d.role !== "mode" && d.id === id)).find(Boolean);
+  if (!descriptor?.options.length) return;
+  const options = descriptor.options.filter(
+    (o) => !descriptor.promptInjectedValues?.includes(o.id),
+  );
+  if (!options.length) return;
+  return {
+    id: descriptor.id,
+    options,
+    current:
+      options.find((o) => o.id === descriptor.currentValue)?.id ??
+      options.find((o) => o.isDefault)?.id,
+  };
+}
 
 export function pickupScope(repo: ProjectRepo, environmentId: EnvironmentId) {
   return JSON.stringify([environmentId, repo.id, repo.host, repo.name]);
@@ -28,8 +58,12 @@ export function nativeRunner(
   environmentId: EnvironmentId,
   cwd: string,
   providers: readonly ServerProvider[],
-  destination: { id: ProjectId; title: string } = { id: repo.id, title: repo.name },
+  destination: { id: ProjectId; title: string; defaultModelSelection?: ModelSelection | null } = {
+    id: repo.id,
+    title: repo.name,
+  },
   openThread?: (id: ThreadId) => void,
+  current?: ModelSelection | null,
 ): Target {
   const enabled = providers.filter(
     (p) =>
@@ -42,32 +76,88 @@ export function nativeRunner(
       (!p.supportedRuntimeModes || p.supportedRuntimeModes.includes("approval-required")),
   );
   const models: Choice[] = [];
+  const preferred = current ?? destination.defaultModelSelection;
+  const display = (p: ServerProvider) =>
+    p.displayName ||
+    (
+      {
+        codex: "Codex",
+        claudeAgent: "Claude",
+        antigravity: "Antigravity",
+        openrouter: "OpenRouter",
+      } as Record<string, string>
+    )[p.driver] ||
+    p.driver;
   for (const provider of enabled) {
+    const siblings = enabled.filter(
+      (p) => p.driver === provider.driver && display(p) === display(provider),
+    );
+    const uniqueBadge =
+      provider.badgeLabel &&
+      siblings.filter((p) => p.badgeLabel === provider.badgeLabel).length === 1;
+    const badge = uniqueBadge
+      ? provider.badgeLabel
+      : siblings.length > 1
+        ? "Connection " + (siblings.indexOf(provider) + 1)
+        : undefined;
     for (const item of provider.models) {
       if (
         item.subProvider &&
         provider.subProviders?.some((p) => p.name === item.subProvider && p.unavailableReason)
       )
         continue;
-      const choice = { driver: provider.driver, model: item.slug, name: item.name };
-      if (!models.some((m) => sameModel(m, choice))) models.push(choice);
+      const control = reasoning(item);
+      const active = preferred?.instanceId === provider.instanceId && preferred.model === item.slug;
+      const selected =
+        active && control ? preferred.options?.find((o) => o.id === control.id)?.value : undefined;
+      const effort = control?.options.find((o) => o.id === selected)?.id;
+      const choice: Choice = {
+        driver: provider.driver,
+        model: item.slug,
+        name: item.name,
+        instanceId: provider.instanceId,
+        providerName: display(provider),
+        badge,
+        accentColor: provider.accentColor,
+        reasoning: control,
+        preferred: active,
+        ...(effort ? { effort } : {}),
+      };
+      if (!models.some((m) => m.instanceId === choice.instanceId && sameModel(m, choice)))
+        models.push(choice);
     }
   }
+  models.sort((a, b) => Number(!!b.preferred) - Number(!!a.preferred));
   function targets(plan: Plan) {
     if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope))
       throw new Error("This T3 connection can’t start threads.");
-    if (!plan.steps.length) throw new Error("Choose a model to use Pickup.");
+    if (!plan.steps.length) throw new Error("Choose a model first.");
     return plan.steps.map((step) => {
-      const matches = enabled.filter(
-        (p) => p.driver === step.driver && p.models.some((m) => m.slug === step.model),
+      const choices = models.filter(
+        (m) => sameModel(m, step) && (!step.instanceId || m.instanceId === step.instanceId),
       );
-      if (!models.some((m) => sameModel(m, step)) || matches.length !== 1)
+      if (choices.length !== 1)
         throw new Error(
-          "Pickup needs one connected provider for " +
-            modelName(step) +
-            ". Choose a model from the list.",
+          choices.length
+            ? "Choose a connected provider for " +
+              modelName(step) +
+              ". Multiple connections offer it."
+            : "No connected provider for " +
+              modelName(step) +
+              " in this project. Choose a different model.",
         );
-      return { instanceId: matches[0]!.instanceId, model: step.model };
+      const choice = choices[0]!;
+      const instances = enabled.filter((p) => p.instanceId === choice.instanceId);
+      if (instances.length !== 1)
+        throw new Error("Check the connected provider for " + modelName(step) + ".");
+      const control = choice.reasoning;
+      if (step.effort && !control?.options.some((o) => o.id === step.effort))
+        throw new Error("Choose a supported reasoning level for " + choice.name + ".");
+      return {
+        instanceId: instances[0]!.instanceId,
+        model: step.model,
+        ...(step.effort && control ? { options: [{ id: control.id, value: step.effort }] } : {}),
+      };
     });
   }
   return {

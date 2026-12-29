@@ -1,3 +1,4 @@
+import { summary } from "./cache.ts";
 import {
   laneOf,
   same,
@@ -131,36 +132,52 @@ export function progress(cards: Card[]) {
   return { done, closed, total: cards.length - closed };
 }
 
-// Resolve older members directly, even if the repository's first search page is busy.
-// Bound concurrent reads and allow another page without flooding the GitHub connection.
+// The board uses list pages first. Resolve sparse or unindexed references with at most
+// three concurrent reads, publishing completed chunks instead of retaining details.
 export async function readMembers(
   github: GitHub,
   update: Update,
   loaded: Card[],
-  pages: number,
   signal: AbortSignal,
+  onBatch: (cards: Card[]) => void = () => {},
 ) {
   const known = new Map(loaded.map((card) => [card.number, card.kind]));
   const missing = update.members.filter((member) => known.get(member.number) !== member.kind);
-  const batch = missing.slice(0, 20 * pages);
-  const extra: Card[] = [];
   let failed = 0;
-  async function worker() {
-    while (!signal.aborted) {
-      const member = batch.shift();
-      if (!member) return;
-      try {
-        const card =
-          member.kind === "issue"
-            ? await github.issue(member.number)
-            : await github.pull(member.number);
-        if (card.number !== member.number || updateRef(card)) failed++;
-        else extra.push(card);
-      } catch {
-        failed++;
+  let stopped = false;
+  for (let start = 0; start < missing.length && !signal.aborted && !stopped; start += 12) {
+    const batch = missing.slice(start, start + 12);
+    const extra: Card[] = [];
+    async function worker() {
+      while (!signal.aborted && !stopped) {
+        const member = batch.shift();
+        if (!member) return;
+        try {
+          const card =
+            member.kind === "issue"
+              ? await github.issue(member.number, signal)
+              : await github.pull(member.number, signal);
+          if (signal.aborted) return;
+          if (card.number !== member.number || card.kind !== member.kind || updateRef(card))
+            failed++;
+          else extra.push(summary(card));
+        } catch (error) {
+          if (signal.aborted) return;
+          failed++;
+          if (
+            /rate limit|too many requests|unauthorized|forbidden|network|offline|timed? ?out|authentication/i.test(
+              String(error),
+            )
+          )
+            stopped = true;
+        }
       }
     }
+    await Promise.all([worker(), worker(), worker()]);
+    if (signal.aborted) break;
+    if (extra.length) onBatch(extra);
+    // Don't hammer an unreachable repository or a tracker full of deleted references.
+    if (!extra.length && batch.length === 0 && failed >= 12) stopped = true;
   }
-  await Promise.all([worker(), worker(), worker()]);
-  return { extra, failed, more: missing.length > 20 * pages };
+  return { failed, stopped };
 }

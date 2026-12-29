@@ -17,6 +17,7 @@ const name = "T3trello-" + version;
 const source = [
   "README.md",
   "INSTALL.md",
+  "THIRD-PARTY-NOTICES.txt",
   "package.json",
   "package-lock.json",
   "tsconfig.json",

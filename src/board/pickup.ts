@@ -13,7 +13,12 @@ export type Runner = {
 };
 export type Target = Runner & { id: string; name: string; folder: string };
 export type PickupState = "waiting" | "starting" | "started" | "unlinked" | "blocked";
-type Ticket = { state: PickupState; signature: string; nonce: string };
+type Ticket = {
+  state: PickupState;
+  signature: string;
+  nonce: string;
+  connections?: (string | null)[];
+};
 export type Journal = {
   get(key: string): string | null;
   set(key: string, value: string | null): void;
@@ -49,13 +54,11 @@ export function memoryJournal(): Journal {
     keys: () => [...data.keys()],
     lock(key, action) {
       const result = (locks.get(key) ?? Promise.resolve()).then(action);
-      locks.set(
-        key,
-        result.then(
-          () => {},
-          () => {},
-        ),
-      );
+      const release = () => {
+        if (locks.get(key) === tail) locks.delete(key);
+      };
+      const tail: Promise<void> = result.then(release, release);
+      locks.set(key, tail);
       return result;
     },
   };
@@ -69,6 +72,10 @@ function ticket(journal: Journal, key: string): Ticket | undefined {
     !item ||
     !["waiting", "starting", "started", "unlinked", "blocked"].includes(item.state) ||
     typeof item.nonce !== "string" ||
+    (item.connections !== undefined &&
+      (!Array.isArray(item.connections) ||
+        item.connections.length > 6 ||
+        item.connections.some((v) => v !== null && (typeof v !== "string" || !v)))) ||
     !/^[a-f0-9]{64}$/.test(item.signature)
   )
     throw new Error("Unreadable local Pickup record. Clear it and review this issue again.");
@@ -86,10 +93,29 @@ export function pickupBlocker(issue: IssueDetail): string | null {
   return null;
 }
 
-async function signature(key: string, issue: IssueDetail, runner: Runner) {
+function connectedPlan(issue: IssueDetail, connections: Ticket["connections"]): Plan {
   const { plan, invalid } = readPlan(issue.body);
   if (invalid || !plan.steps.length)
     throw new Error("Select at least one model before enabling Pickup.");
+  if (!connections) return plan;
+  if (connections.length !== plan.steps.length)
+    throw new Error("The model plan changed. Reopen this issue.");
+  return {
+    ...plan,
+    steps: plan.steps.map((step, i) => {
+      const instanceId = connections[i];
+      return instanceId ? { ...step, instanceId } : step;
+    }),
+  };
+}
+
+async function signature(
+  key: string,
+  issue: IssueDetail,
+  runner: Runner,
+  connections: Ticket["connections"],
+) {
+  const plan = connectedPlan(issue, connections);
   const scope = JSON.stringify([
     key,
     issue.url,
@@ -129,13 +155,17 @@ export function pickups(github: GitHub, runner: Runner, scope: string, journal: 
       journal.set(key, null);
     });
   }
-  async function arm(issue: IssueDetail, expected: PickupState | undefined) {
+  async function arm(issue: IssueDetail, expected: PickupState | undefined, approved?: Plan) {
     const key = keyFor(issue.number);
     const blocked = pickupBlocker(issue);
     if (blocked) throw new Error(blocked);
+    const connections = approved?.steps.some((s) => s.instanceId)
+      ? approved.steps.map((s) => s.instanceId ?? null)
+      : undefined;
     const next: Ticket = {
       state: "waiting",
-      signature: await signature(key, issue, runner),
+      ...(connections ? { connections } : {}),
+      signature: await signature(key, issue, runner, connections),
       nonce: crypto.randomUUID(),
     };
     return journal.lock(key, async () => {
@@ -163,7 +193,10 @@ export function pickups(github: GitHub, runner: Runner, scope: string, journal: 
     const verify = async () => {
       const blocked = pickupBlocker(issue);
       if (blocked) throw new Error(blocked);
-      if (issue.number !== n || (await signature(key, issue, runner)) !== pending.signature)
+      if (
+        issue.number !== n ||
+        (await signature(key, issue, runner, pending.connections)) !== pending.signature
+      )
         throw new Error("The issue, GitHub account or model routing changed. Review it again.");
     };
     try {
@@ -181,7 +214,7 @@ export function pickups(github: GitHub, runner: Runner, scope: string, journal: 
         !same(issue.assignees[0]?.login, issue.viewer)
       )
         throw new Error("GitHub didn’t confirm your exclusive claim in In progress.");
-      const { plan } = readPlan(issue.body);
+      const plan = connectedPlan(issue, pending.connections);
       const result = await runner.start({
         cards: [issue],
         plan,

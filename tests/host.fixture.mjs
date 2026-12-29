@@ -34,6 +34,9 @@ export const issueEnvironment = {
 export const pullRequestEnvironment = {
   list: (request) => ({ name: "pulls.list", request }),
   detail: (request) => ({ name: "pulls.detail", request }),
+  reviewerCandidates: (request) => ({ name: "pulls.reviewerCandidates", request }),
+  reviewerSearch: (request) => ({ name: "pulls.reviewerSearch", request }),
+  requestReviewers: "pulls.requestReviewers",
   runAction: "pulls.runAction",
 };
 export const runAtomCommand = (registry, name, request, options) =>

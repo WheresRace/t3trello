@@ -215,3 +215,32 @@ test("failed author lookups and partial GitHub listings do not silently authoriz
   assert.equal(jobs.length, 0);
   assert.equal(watch.latest(128), undefined);
 });
+
+test("assigned Pickup uses local connection and reasoning consent, and holds a different requested effort", async () => {
+  const { api, watch, send, jobs } = await rig();
+  const approved = {
+    driver: "demo",
+    model: "builder",
+    instanceId: "my-private-work-account",
+    effort: "high",
+  };
+  await watch.enable({ ...defaults, allowed: [approved] });
+  await send(128);
+  await watch.scan();
+  assert.equal(jobs.length, 1);
+  assert.equal(jobs[0]?.plan.steps[0]?.instanceId, approved.instanceId);
+  assert.equal(jobs[0]?.plan.steps[0]?.effort, "high");
+  assert.doesNotMatch(jobs[0]!.text, /my-private-work-account/);
+  const body = withPlan("Test search filters", {
+    mode: "sequential",
+    steps: [
+      { ...approved, effort: "xhigh", role: "Review", instructions: "Test keyboard access." },
+    ],
+  });
+  await api.update(124, { body });
+  await send(124);
+  const result = await watch.scan();
+  assert.equal(result[0]?.state, "held");
+  assert.match(result[0]!.message, /reasoning level/);
+  assert.equal(jobs.length, 1);
+});

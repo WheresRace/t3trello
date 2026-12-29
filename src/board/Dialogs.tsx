@@ -1,3 +1,4 @@
+import { AssignmentPicker } from "./AssignmentPicker";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
   ArrowRight,
@@ -12,7 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { describeError, moveBlocker } from "./actions.ts";
-import { Avatars, ClosedStatus, KindIcon, PullStatus, Tag } from "./Cards";
+import { Avatar, Avatars, ClosedStatus, KindIcon, PullStatus, Tag } from "./Cards";
 import {
   isStatus,
   isOpenLane,
@@ -33,6 +34,7 @@ import type { BoardState } from "./useBoard";
 import { Modal, Warning } from "./Modal";
 import { UpdatePicker, UpdateMembers } from "./UpdatePicker";
 import { PlanEditor, IssuePlan } from "./ModelPlan";
+import { Switcher } from "./ModelSwitch";
 import { blankPlan, readPlan } from "./plans.ts";
 
 type Props = {
@@ -55,7 +57,8 @@ function NewCard({ github, state, repo }: Props) {
   const busy = state.busy !== null;
   useEffect(() => {
     let live = true;
-    void github.candidates().then(
+    const controller = new AbortController();
+    void github.candidates(controller.signal).then(
       (result) => {
         if (live) setChoices(result);
       },
@@ -65,6 +68,7 @@ function NewCard({ github, state, repo }: Props) {
     );
     return () => {
       live = false;
+      controller.abort();
     };
   }, [github]);
   function submit(event: FormEvent) {
@@ -107,22 +111,26 @@ function NewCard({ github, state, repo }: Props) {
           />
         </label>
         <div className="tt-fields">
-          <label>
-            Assignee
-            <select
-              value={who}
-              onChange={(event) => setWho(event.target.value)}
+          <div className="tt-picker-row">
+            <span className="tt-field-title">Assignee</span>
+            <Switcher
+              label="Assignee"
+              selected={who}
+              search="Search teammates"
+              pick={setWho}
+              placeholder="Unclaimed"
               disabled={busy || pickup}
-            >
-              <option value="">Unclaimed</option>
-              {(choices?.people ?? []).map((p) => (
-                <option key={p.login} value={p.login}>
-                  @{p.login}
-                  {same(p.login, state.viewer) ? " (you)" : ""}
-                </option>
-              ))}
-            </select>
-          </label>
+              items={[
+                { key: "", label: "Unclaimed", icon: <UserPlus size={14} /> },
+                ...(choices?.people ?? []).map((p) => ({
+                  key: p.login,
+                  label: "@" + p.login,
+                  icon: <Avatar person={p} />,
+                  hint: same(p.login, state.viewer) ? "You" : undefined,
+                })),
+              ]}
+            />
+          </div>
           <label>
             Labels
             <select
@@ -382,68 +390,7 @@ function Confirm({ card, to, state, repo, github }: Props & { card: Detail; to: 
   );
 }
 
-function AssignMember({
-  issue,
-  state,
-  github,
-}: Pick<Props, "state" | "github"> & { issue: Extract<Detail, { kind: "issue" }> }) {
-  const [choices, setChoices] = useState<Awaited<ReturnType<GitHub["candidates"]>>>();
-  const [error, setError] = useState("");
-  const [member, setMember] = useState("");
-  const busy = state.busy !== null;
-  useEffect(() => {
-    let active = true;
-    void github.candidates().then(
-      (value) => {
-        if (active) setChoices(value);
-      },
-      (reason) => {
-        if (active) setError(describeError(reason));
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [github]);
-  const options = choices?.people.filter(
-    (candidate) => !issue.assignees.some((p) => same(p.login, candidate.login)),
-  );
-  if (error) return <Warning>{error}</Warning>;
-  return (
-    <div className="tt-assign-picker">
-      <select
-        aria-label="Choose assignee"
-        value={member}
-        disabled={!options?.length || busy}
-        onChange={(e) => setMember(e.target.value)}
-      >
-        <option value="">
-          {!options
-            ? "Loading teammates…"
-            : options.length
-              ? "Choose a teammate…"
-              : "No more assignees"}
-        </option>
-        {options?.map((p) => (
-          <option key={p.login} value={p.login}>
-            @{p.login}
-          </option>
-        ))}
-      </select>
-      <button
-        type="button"
-        className="tt-primary"
-        disabled={!member || busy}
-        onClick={() => state.addMember(issue, member)}
-      >
-        Assign
-      </button>
-    </div>
-  );
-}
-
 function CardDetail({ card, state, github, repo, renderBody, launch }: Props & { card: Detail }) {
-  const [adding, setAdding] = useState(false);
   const description = card.kind === "issue" ? readPlan(card.body).description : card.body;
   const busy = state.busy !== null;
   const lane = laneOf(card);
@@ -488,6 +435,18 @@ function CardDetail({ card, state, github, repo, renderBody, launch }: Props & {
         ) : (
           <span>{isOpenLane(lane) ? "Unclaimed" : "Unassigned"}</span>
         )}
+        {card.kind === "pr" && card.state === "open" && card.reviewerAccess.allowed && (
+          <>
+            <span className="tt-grow" />
+            <button
+              className="tt-secondary"
+              disabled={busy}
+              onClick={() => state.pickAssignee(card)}
+            >
+              <UserPlus size={14} /> Request review
+            </button>
+          </>
+        )}
         {card.kind === "issue" && isOpenLane(lane) && card.access.assign && (
           <>
             <span className="tt-grow" />
@@ -507,18 +466,14 @@ function CardDetail({ card, state, github, repo, renderBody, launch }: Props & {
                 type="button"
                 className="tt-secondary"
                 disabled={busy}
-                aria-expanded={adding}
-                onClick={() => setAdding(!adding)}
+                onClick={() => state.pickAssignee(card)}
               >
-                {adding ? "Cancel" : "Add assignee"}
+                <UserPlus size={14} /> Add assignee
               </button>
             )}
           </>
         )}
       </div>
-      {card.kind === "issue" && adding && (
-        <AssignMember issue={card} state={state} github={github} />
-      )}
       {card.kind === "issue" && !card.access.assign && isOpenLane(lane) && (
         <p className="tt-hint">Your GitHub account can’t change assignees on this issue.</p>
       )}
@@ -528,6 +483,11 @@ function CardDetail({ card, state, github, repo, renderBody, launch }: Props & {
         </div>
       )}
       {card.kind === "issue" && <IssuePlan card={card} state={state} />}
+      {card.kind === "pr" && card.state === "open" && !!card.reviewers.length && (
+        <div className="tt-hint">
+          Reviewers · {card.reviewers.map((p) => "@" + p.login).join(", ")}
+        </div>
+      )}
       {card.kind === "pr" && <PullInfo card={card} />}
       {card.kind === "issue" && card.linked.length > 0 && (
         <div className="tt-linked">
@@ -626,6 +586,8 @@ export function BoardDialog(props: Props) {
   const { state, github, repo } = props;
   const { view } = state;
   if (!view) return null;
+  if (view.kind === "assign")
+    return <AssignmentPicker state={state} github={github} card={view.card} />;
   if (view.kind === "new") return <NewCard {...props} />;
   if (view.kind === "updates") return <UpdatePicker state={state} repo={repo} />;
   if (view.kind === "members")

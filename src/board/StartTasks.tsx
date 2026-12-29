@@ -4,6 +4,9 @@ import {
   Check,
   CircleAlert,
   FolderGit2,
+  GitBranch,
+  FolderOpen,
+  ShieldCheck,
   GitPullRequest,
   MessageSquare,
   MessagesSquare,
@@ -13,7 +16,8 @@ import {
 import { describeError } from "./actions.ts";
 import { Modal, Warning } from "./Modal";
 import { KindIcon } from "./Cards";
-import { sameModel, modelName } from "./plans.ts";
+import { sameModel, modelName, choiceFor, type Choice } from "./plans.ts";
+import { ModelSwitch, Switcher } from "./ModelSwitch";
 import type { Card, Detail, GitHub, Repo } from "./model.ts";
 import type { Job, Target } from "./pickup.ts";
 import {
@@ -37,7 +41,8 @@ type Props = {
 };
 export function StartTasks({ state, github, repo, targets, cards, close }: Props) {
   const [project, setProject] = useState(repo.id);
-  const [selected, setSelected] = useState("");
+  const [selected, setSelected] = useState<Choice>();
+  const [connections, setConnections] = useState<Choice[]>([]);
   const [separate, setSeparate] = useState(cards.length > 1);
   const [usePlans, setUsePlans] = useState(true);
   const [worktree, setWorktree] = useState(true);
@@ -51,7 +56,8 @@ export function StartTasks({ state, github, repo, targets, cards, close }: Props
   const cancel = useRef<AbortController | null>(null);
   useEffect(() => {
     let live = true;
-    loadTasks(github, cards).then(
+    const reader = new AbortController();
+    loadTasks(github, cards, reader.signal).then(
       (items) => {
         if (live) setDetails(items);
       },
@@ -61,15 +67,25 @@ export function StartTasks({ state, github, repo, targets, cards, close }: Props
     );
     return () => {
       live = false;
+      reader.abort();
+      cancel.current?.abort();
     };
   }, [github, cards]);
   const target = targets.find((p) => p.id === project);
   const models = target?.models ?? [];
   const planned = details?.filter((d) => !!savedPlan(d)) ?? [];
   const first = planned[0] && savedPlan(planned[0])?.steps[0];
-  const preferred = models.find((m) => first && sameModel(first, m));
-  const key = (m: (typeof models)[number]) => JSON.stringify([m.driver, m.model]);
-  const model = selected ? models.find((m) => key(m) === selected) : (preferred ?? models[0]);
+  const preferred = first && choiceFor(models, first);
+  const model = selected ? choiceFor(models, selected) : (preferred ?? models[0]);
+  const routes = usePlans
+    ? [
+        ...new Map(
+          planned
+            .flatMap((d) => savedPlan(d)!.steps)
+            .map((step) => [JSON.stringify([step.driver, step.model]), step]),
+        ).values(),
+      ].filter((step) => models.filter((m) => sameModel(m, step)).length > 1)
+    : [];
   const ready = details ?? [];
   const many = ready.length > 1;
   const split = separate && many;
@@ -99,6 +115,7 @@ export function StartTasks({ state, github, repo, targets, cards, close }: Props
         usePlans,
         model,
         note,
+        connections,
       });
     } catch (error) {
       problem = describeError(error);
@@ -188,7 +205,7 @@ export function StartTasks({ state, github, repo, targets, cards, close }: Props
           </div>
         </div>
       ) : (
-        <>
+        <div className="tt-form tt-launch">
           {!details && !failure && (
             <p className="tt-context">
               Checking {cards.length === 1 ? "this card" : cards.length + " cards"}…
@@ -226,29 +243,33 @@ export function StartTasks({ state, github, repo, targets, cards, close }: Props
                   </div>
                 ))}
               </div>
-              <label>
-                <span>
-                  <FolderGit2 size={14} /> Project
-                </span>
-                <select
-                  data-initial
-                  aria-label="Project"
-                  value={project}
-                  onChange={(e) => {
-                    setProject(e.target.value);
-                    setSelected("");
+              <div className="tt-picker-row">
+                <span className="tt-field-title">Project</span>
+                <Switcher
+                  label="Project"
+                  initial
+                  search="Search projects"
+                  placeholder="Choose a project"
+                  items={targets.map((t) => ({
+                    key: t.id,
+                    label: t.name,
+                    hint: t.id === repo.id ? "This board" : undefined,
+                    keywords: t.folder,
+                    icon: <FolderGit2 size={16} />,
+                  }))}
+                  selected={target?.id}
+                  pick={(next) => {
+                    setProject(next);
+                    setSelected(undefined);
+                    setConnections([]);
                   }}
-                >
-                  {!target && <option value="">Choose a project…</option>}
-                  {targets.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                      {t.id === repo.id ? " · Board project" : ""}
-                    </option>
-                  ))}
-                </select>
-                {target && <span className="tt-hint">{target.folder}</span>}
-              </label>
+                />
+                {target && (
+                  <span className="tt-directory" title={target.folder}>
+                    {target.folder}
+                  </span>
+                )}
+              </div>
               {project !== repo.id && (
                 <div className="tt-hint tt-redirect">
                   <CircleAlert size={13} /> Card descriptions from {repo.name} will be sent to{" "}
@@ -274,59 +295,79 @@ export function StartTasks({ state, github, repo, targets, cards, close }: Props
                     checked={usePlans}
                     onChange={(e) => setUsePlans(e.target.checked)}
                   />
+                  <span className="tt-cbx" aria-hidden="true" />
                   <span>
                     <strong>Use saved model plans</strong>
                     <span className="tt-hint">Turn off to override for this run only.</span>
                   </span>
                 </label>
               )}
+              {routes.map((step) => (
+                <div className="tt-picker-row" key={JSON.stringify([step.driver, step.model])}>
+                  <span className="tt-field-title">Connection · {step.model}</span>
+                  <ModelSwitch
+                    label={"Connection for " + step.model}
+                    hideEffort
+                    models={models.filter((m) => sameModel(m, step))}
+                    value={connections.find((m) => sameModel(m, step)) ?? choiceFor(models, step)}
+                    change={(next) =>
+                      setConnections((prev) => [...prev.filter((m) => !sameModel(m, next)), next])
+                    }
+                  />
+                </div>
+              ))}
               {useModel && (
-                <label>
-                  {many && !split
-                    ? "Shared lead model"
-                    : usePlans && planned.length
-                      ? "Model for cards without a plan"
-                      : "Model"}
-                  <select
-                    aria-label="Launch model"
-                    value={model ? key(model) : ""}
-                    onChange={(e) => setSelected(e.target.value)}
-                  >
-                    {!model && <option value="">Choose a connected model…</option>}
-                    {models.map((m) => (
-                      <option key={key(m)} value={key(m)}>
-                        {m.name} · {modelName(m)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <div className="tt-picker-row">
+                  <span className="tt-field-title">
+                    {many && !split
+                      ? "Shared lead model"
+                      : usePlans && planned.length
+                        ? "Model for remaining cards"
+                        : "Model"}
+                  </span>
+                  <ModelSwitch
+                    label="Launch model"
+                    models={models}
+                    value={model}
+                    change={setSelected}
+                    placeholder={!models.length ? "No connected models" : "Choose a model"}
+                  />
+                </div>
               )}
-              <label>
+              {split ? (
+                <p className="tt-hint">
+                  <GitBranch size={13} /> Each chat gets its own Git worktree.
+                </p>
+              ) : (
+                <div className="tt-picker-row">
+                  <span className="tt-field-title">Workspace</span>
+                  <div className="tt-layout tt-workspaces" role="group" aria-label="Workspace">
+                    <button type="button" aria-pressed={worktree} onClick={() => setWorktree(true)}>
+                      <GitBranch size={14} /> New worktree
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={!worktree}
+                      onClick={() => setWorktree(false)}
+                    >
+                      <FolderOpen size={14} /> Current checkout
+                    </button>
+                  </div>
+                  {!worktree && (
+                    <span className="tt-hint">Edits files in the selected project directly.</span>
+                  )}
+                </div>
+              )}
+              <label className="tt-instructions">
                 Extra instructions
                 <textarea
                   rows={2}
                   maxLength={4000}
-                  placeholder="Scope, tests or how to coordinate…"
+                  placeholder="Add scope, tests or handoff notes…"
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                 />
               </label>
-              {split ? (
-                <p className="tt-hint">
-                  Each chat uses a separate Git worktree. They can run at the same time.
-                </p>
-              ) : (
-                <label>
-                  Workspace
-                  <select
-                    value={worktree ? "isolated" : "current"}
-                    onChange={(e) => setWorktree(e.target.value === "isolated")}
-                  >
-                    <option value="isolated">New Git worktree</option>
-                    <option value="current">Project checkout · edits current files</option>
-                  </select>
-                </label>
-              )}
               {(claims > 0 || mine > 0) && (
                 <label className="tt-pickup">
                   <input
@@ -334,6 +375,7 @@ export function StartTasks({ state, github, repo, targets, cards, close }: Props
                     checked={claim}
                     onChange={(e) => setClaim(e.target.checked)}
                   />
+                  <span className="tt-cbx" aria-hidden="true" />
                   <span>
                     <strong>
                       {claims > 0
@@ -366,15 +408,18 @@ export function StartTasks({ state, github, repo, targets, cards, close }: Props
                   ))}
                 </details>
               )}
-              <div className="tt-hint">
-                {repo.sample
-                  ? "Sample only. No AI calls or GitHub writes."
-                  : "Starts in approval-required mode. Model usage may cost money."}
-              </div>
             </>
           )}
           {problem && <Warning>{problem}</Warning>}
           <div className="tt-actions">
+            {details && (
+              <div className="tt-hint tt-launch-mode">
+                <ShieldCheck size={14} />
+                {repo.sample
+                  ? "Sample only. No AI calls or GitHub writes."
+                  : "Approval required · Model usage may incur charges"}
+              </div>
+            )}
             <button className="tt-secondary" onClick={dismiss}>
               Cancel
             </button>
@@ -388,7 +433,7 @@ export function StartTasks({ state, github, repo, targets, cards, close }: Props
               {jobs.length || 1} {jobs.length > 1 ? "chats" : "chat"}
             </button>
           </div>
-        </>
+        </div>
       )}
     </Modal>
   );

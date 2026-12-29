@@ -25,6 +25,7 @@ import {
   isStatus,
   isOpenLane,
   laneOf,
+  myPriority,
   same,
   type Card,
   type Issue,
@@ -277,21 +278,6 @@ function Face({ card, viewer, busy, disabled, open, claim, pickup, controls }: C
         <span className="tt-grow" />
         {busy ? (
           <LoaderCircle className="tt-spin" aria-label="Saving" size={15} />
-        ) : canClaim && !selecting ? (
-          <button
-            type="button"
-            className="tt-claim"
-            disabled={disabled}
-            onPointerDown={(event) => event.stopPropagation()}
-            onMouseDown={(event) => event.stopPropagation()}
-            onTouchStart={(event) => event.stopPropagation()}
-            onClick={() => claim(card)}
-            title={viewer ? "Claim as @" + viewer : "Assign yourself on GitHub"}
-            aria-label={"Claim #" + card.number}
-          >
-            <UserPlus size={12} />
-            Claim
-          </button>
         ) : people.length > 0 ? (
           <span
             className="tt-owner"
@@ -300,7 +286,7 @@ function Face({ card, viewer, busy, disabled, open, claim, pickup, controls }: C
               people.map((p) => "@" + p.login).join(", ")
             }
           >
-            {people.length === 1 && (
+            {(people.length === 1 || mine) && (
               <span className={mine ? "tt-you" : "tt-owner-name"}>
                 {mine ? "You" : "@" + people[0]!.login}
               </span>
@@ -309,6 +295,41 @@ function Face({ card, viewer, busy, disabled, open, claim, pickup, controls }: C
           </span>
         ) : null}
       </div>
+      {isOpenLane(laneOf(card)) && !selecting && (
+        <div
+          className="tt-ownership"
+          onPointerDown={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            disabled={disabled}
+            className="tt-assign"
+            aria-label={(card.kind === "issue" ? "Assign #" : "Request review for #") + card.number}
+            title={card.kind === "issue" ? "Assign to a teammate" : "Request a GitHub review"}
+            onClick={() => controls.assign(card)}
+          >
+            <UserPlus size={13} />
+            {card.kind === "issue" ? "Assign" : "Request review"}
+          </button>
+          {card.kind === "pr" && card.draft && card.requested && (
+            <span className="tt-review-you">Your review</span>
+          )}
+          {canClaim && (
+            <button
+              type="button"
+              className="tt-claim"
+              disabled={disabled}
+              onClick={() => claim(card)}
+              title={viewer ? "Claim as @" + viewer : "Assign yourself on GitHub"}
+              aria-label={"Claim #" + card.number}
+            >
+              Claim
+            </button>
+          )}
+        </div>
+      )}
       {selecting ? (
         <span className="tt-select-mark">
           <Marker size={16} />
@@ -345,6 +366,7 @@ export function BoardCard(props: CardProps) {
       ref={drag.setNodeRef}
       className="tt-card"
       data-number={card.number}
+      data-mine={myPriority(card, props.viewer) || undefined}
       data-dragging={drag.isDragging || undefined}
       aria-busy={props.busy}
       data-selected={controls.selected?.has(card.number)}

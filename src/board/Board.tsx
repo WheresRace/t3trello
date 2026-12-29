@@ -35,8 +35,9 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Avatar, Avatars, BoardCard, FloatingCard } from "./Cards";
+import { Windowed } from "./Windowed";
 import { BoardDialog } from "./Dialogs";
 import { Modal } from "./Modal";
 import { UpdateBar } from "./UpdatePicker";
@@ -47,6 +48,7 @@ import {
   matches,
   noFilters,
   owners,
+  prioritizeMine,
   validMove,
   isOpenLane,
   type Card,
@@ -67,6 +69,9 @@ import "./board.css";
 import "./tasks.css";
 import "./bubble.css";
 import "./surface.css";
+import "./controls.css";
+import "./uiverse.css";
+import { SearchField } from "./SearchField";
 
 type Props = {
   github: GitHub;
@@ -182,19 +187,25 @@ function Column({
       </div>
       <div className="tt-lane-list">
         {showDrop && isOver && <div className="tt-drop">{dropHint(drag, id)}</div>}
-        {cards.map((card) => (
-          <BoardCard
-            controls={controls}
-            key={card.number}
-            card={card}
-            pickup={card.kind === "issue" ? state.queue.status(card.number) : undefined}
-            viewer={state.viewer}
-            busy={state.busy === card.number}
-            disabled={state.busy !== null}
-            open={state.show}
-            claim={state.assign}
-          />
-        ))}
+        <Windowed
+          items={cards}
+          estimate={id === "todo" || id === "doing" ? 147 : 122}
+          gap={8}
+          dragging={drag?.number}
+          render={(card) => (
+            <BoardCard
+              controls={controls}
+              key={card.number}
+              card={card}
+              pickup={card.kind === "issue" ? state.queue.status(card.number) : undefined}
+              viewer={state.viewer}
+              busy={state.busy === card.number}
+              disabled={state.busy !== null}
+              open={state.show}
+              claim={state.assign}
+            />
+          )}
+        />
         {!cards.length && !(showDrop && isOver) && (
           <div className="tt-empty">
             {filtered ? (
@@ -411,24 +422,33 @@ export function Board({
     useSensor(TouchSensor, { activationConstraint: { delay: 240, tolerance: 6 } }),
   );
   const { cards, busy, viewer, failure, warnings, syncing, syncedAt } = state;
-  const people = [
-    ...new Map(cards.flatMap(owners).map((person) => [person.login, person])).values(),
-  ];
-  const labels = [
-    ...new Set(cards.flatMap((c) => c.labels.filter((l) => !isStatus(l)).map((l) => l.name))),
-  ].sort();
+  const people = useMemo(
+    () => [...new Map(cards.flatMap(owners).map((person) => [person.login, person])).values()],
+    [cards],
+  );
+  const labels = useMemo(
+    () =>
+      [
+        ...new Set(cards.flatMap((c) => c.labels.filter((l) => !isStatus(l)).map((l) => l.name))),
+      ].sort(),
+    [cards],
+  );
   const chips = [
     filters.person && "@" + filters.person,
     filters.label,
     filters.kind === "all" ? "" : filters.kind === "pr" ? "Pull requests" : "Issues",
   ].filter(Boolean);
   const filtered = chips.length > 0 || !!filters.text || filters.scope !== "all";
-  const shown = cards.filter((card) => matches(card, filters, viewer));
+  const shown = useMemo(
+    () => cards.filter((card) => matches(card, filters, viewer)),
+    [cards, filters, viewer],
+  );
   const eligible = shown.filter((card) => isOpenLane(laneOf(card)));
   const picked = eligible.filter((card) => selection?.has(card.number));
   const controls: CardControls = {
     selected: selection,
     menu: setMenu,
+    assign: state.pickAssignee,
     toggle(card) {
       if (!isOpenLane(laneOf(card))) return;
       const next = new Set(selection);
@@ -437,10 +457,17 @@ export function Board({
       setSelection(next);
     },
   };
-  const groups = lanes.map((lane) => ({
-    ...lane,
-    cards: shown.filter((card) => laneOf(card) === lane.id),
-  }));
+  const groups = useMemo(
+    () =>
+      lanes.map((lane) => ({
+        ...lane,
+        cards: prioritizeMine(
+          shown.filter((card) => laneOf(card) === lane.id),
+          viewer,
+        ),
+      })),
+    [shown, viewer],
+  );
   const clear = () => {
     setFilters(noFilters);
     setSearching(false);
@@ -565,7 +592,7 @@ export function Board({
             aria-label="Refresh board"
             title="Refresh board"
             disabled={syncing || busy !== null}
-            onClick={() => void state.refresh()}
+            onClick={() => void state.refresh(true)}
           >
             <RefreshCw className={syncing ? "tt-spin" : ""} />
           </button>
@@ -653,8 +680,8 @@ export function Board({
             <div className="tt-tools">
               {searching ? (
                 <div className="tt-search">
-                  <Search size={14} />
-                  <input
+                  <SearchField
+                    type="text"
                     autoFocus
                     aria-label="Search cards"
                     value={filters.text}
@@ -754,7 +781,7 @@ export function Board({
           <div role="alert" className="tt-failure">
             <CircleAlert size={15} />
             <span>{failure ?? warnings.join(" · ")}</span>
-            <button disabled={syncing} onClick={() => void state.refresh()}>
+            <button disabled={syncing} onClick={() => void state.refresh(true)}>
               Retry
             </button>
           </div>
@@ -769,7 +796,7 @@ export function Board({
           onDragCancel={() => setDrag(undefined)}
           onDragEnd={finishDrag}
         >
-          {bubble ? (
+          {!visible ? null : bubble ? (
             <Bubble
               key={state.selection ?? "all"}
               state={state}
@@ -839,7 +866,11 @@ export function Board({
             <span className="tt-status">
               <span className="tt-dot" data-stale={failure || warnings.length || undefined} />
               {syncing
-                ? "Syncing…"
+                ? state.cached
+                  ? "Cached · syncing…"
+                  : syncedAt
+                    ? "Syncing…"
+                    : "Connecting…"
                 : failure || warnings.length
                   ? "Sync incomplete"
                   : syncedAt
@@ -849,15 +880,6 @@ export function Board({
             </span>
           )}
           <span className="tt-grow" />
-          {state.more && (
-            <button
-              className="tt-load"
-              disabled={syncing || busy !== null}
-              onClick={() => void state.refresh(true)}
-            >
-              Load older cards
-            </button>
-          )}
           {profiles && viewer ? (
             <button
               className="tt-user tt-profile"

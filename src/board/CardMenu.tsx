@@ -7,6 +7,7 @@ export type Menu = { card: Card; x: number; y: number };
 export type CardControls = {
   selected: Set<number> | null;
   toggle: (card: Card) => void;
+  assign: (card: Card) => void;
   menu: (value: Menu) => void;
 };
 
@@ -101,6 +102,11 @@ export function CardMenu({
           <FileText size={14} />
           View details
         </button>
+        {open && (
+          <button role="menuitem" onClick={() => run(() => controls.assign(card))}>
+            <UserPlus size={14} /> {card.kind === "issue" ? "Assign to…" : "Request review…"}
+          </button>
+        )}
         {open && card.kind === "issue" && !card.assignees.length && (
           <button role="menuitem" onClick={() => run(() => state.assign(card))}>
             <UserPlus size={14} />

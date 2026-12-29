@@ -3,7 +3,8 @@ import { useState } from "react";
 import { Modal, Warning } from "./Modal";
 import { describeError } from "./actions.ts";
 import { same, type GitHub, type Repo } from "./model.ts";
-import { modelName, sameModel, type Model } from "./plans.ts";
+import { ModelSwitch } from "./ModelSwitch";
+import { choiceFor, modelName, sameModel, type Model } from "./plans.ts";
 import { topics } from "./review.ts";
 import type { BoardState } from "./useBoard";
 
@@ -13,13 +14,15 @@ export function AutoPickup({ state, repo, github, close }: Props) {
   const [original] = useState(() => assigned.settings());
   const [enabled, setEnabled] = useState(!!original);
   const [goal, setGoal] = useState(original?.goal ?? "");
-  const [allowed, setAllowed] = useState<Model[]>(original?.allowed ?? models.slice(0, 1));
+  const [allowed, setAllowed] = useState<Model[]>(
+    () => original?.allowed.map((m) => choiceFor(models, m) ?? m) ?? models.slice(0, 1),
+  );
   const [limit, setLimit] = useState(original?.limit ?? 3);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const primary = allowed[0] ?? models[0];
   const permitted = allowed.length ? allowed : models.slice(0, 1);
-  const missing = permitted.some((m) => !models.some((choice) => sameModel(choice, m)));
+  const missing = permitted.some((m) => !choiceFor(models, m));
   const changed = !!original && !same(original.viewer, state.viewer);
   const save = async () => {
     if (busy) return;
@@ -73,6 +76,7 @@ export function AutoPickup({ state, repo, github, close }: Props) {
           disabled={busy}
           onChange={(e) => setEnabled(e.target.checked)}
         />
+        <span className="tt-cbx" aria-hidden="true" />
         <span>
           <strong>Auto-pick up assigned</strong>
           <span className="tt-hint">
@@ -98,26 +102,18 @@ export function AutoPickup({ state, repo, github, close }: Props) {
               Name the features you want to work on. Unrelated or unclear tasks wait for review.
             </span>
           </label>
-          <label>
-            Default model
-            <select
-              aria-label="Default model"
-              disabled={busy || !models.length}
-              value={models.findIndex((m) => primary && sameModel(m, primary))}
-              onChange={(e) => {
-                const next = models[Number(e.target.value)];
-                if (next)
-                  setAllowed([next, ...permitted.slice(1).filter((m) => !sameModel(m, next))]);
-              }}
-            >
-              {(!models.length || missing) && <option value={-1}>Choose a connected model…</option>}
-              {models.map((m, i) => (
-                <option key={i} value={i}>
-                  {m.name} · {m.driver}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="tt-picker-row">
+            <span className="tt-field-title">Default model</span>
+            <ModelSwitch
+              label="Default model"
+              models={models}
+              value={primary}
+              disabled={busy}
+              change={(next) =>
+                setAllowed([next, ...permitted.slice(1).filter((m) => !sameModel(m, next))])
+              }
+            />
+          </div>
           <details className="tt-advanced">
             <summary>Allowed models and limits · {limit} per hour</summary>
             <div className="tt-form">
@@ -140,24 +136,15 @@ export function AutoPickup({ state, repo, github, close }: Props) {
                   </button>
                 ))}
               </div>
-              <select
-                aria-label="Allow another model"
-                value=""
+              <ModelSwitch
+                label="Allow another model"
+                placeholder="Allow another model…"
+                value={undefined}
+                hideEffort
                 disabled={busy || permitted.length >= 12}
-                onChange={(e) => {
-                  const choice = models[Number(e.target.value)];
-                  if (e.target.value && choice) setAllowed([...permitted, choice]);
-                }}
-              >
-                <option value="">Allow another model…</option>
-                {models.map((m, i) =>
-                  permitted.some((p) => sameModel(p, m)) ? null : (
-                    <option key={i} value={i}>
-                      {m.name} · {m.driver}
-                    </option>
-                  ),
-                )}
-              </select>
+                models={models.filter((m) => !permitted.some((p) => sameModel(p, m)))}
+                change={(next) => setAllowed([...permitted, next])}
+              />
               <label>
                 Maximum automatic starts per hour
                 <select

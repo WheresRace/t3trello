@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import test from "node:test";
 import { appAtomRegistry as host } from "./host.fixture.mjs";
-import { changeOwner, changePull } from "../src/board/actions.ts";
+import { changeOwner, changePull, requestReviewer } from "../src/board/actions.ts";
+import { makeJobs } from "../src/board/tasks.ts";
+import { withPlan, readPlan } from "../src/board/plans.ts";
 import { sampleGitHub, states } from "../src/board/sample.ts";
 
 // Substitute only the host imports in the production adapter. Resolve the real board code normally.
@@ -65,7 +67,8 @@ test("list pages exclude neighboring repositories, preserve cursors and surface 
   const api = connection((name, input, options) => {
     assert.ok(options.signal instanceof AbortSignal);
     const blank = { entries: [], errors: [], nextCursors: {}, viewers: {} };
-    if (input.state !== "open") return blank;
+    assert.equal(input.state, "all");
+    if (input.query) return blank;
     if (name === "pulls.list")
       return {
         ...blank,
@@ -92,16 +95,16 @@ test("list pages exclude neighboring repositories, preserve cursors and surface 
       ],
     };
   });
-  const first = await api.list(1, new AbortController().signal);
+  const first = await api.list(undefined, new AbortController().signal);
   assert.deepEqual(first.cards.map((c) => c.number).sort(), [127, 128]);
   assert.equal(first.viewer, "alex");
-  assert.equal(first.more, true);
-  const all = await api.list(2, new AbortController().signal);
+  assert.deepEqual(first.next, { issues: { github: "here" } });
+  const all = await api.list(first.next, new AbortController().signal);
   assert.deepEqual(
-    all.cards.map((c) => c.number).sort((a, b) => a - b),
-    [5, 127, 128],
+    all.cards.map((c) => c.number),
+    [5],
   );
-  assert.equal(all.more, false);
+  assert.deepEqual(all.next, {});
   assert.deepEqual(all.warnings, ["Delayed page"]);
 });
 
@@ -293,4 +296,147 @@ test("runner rejects ambiguous or disconnected routes, denied environments, and 
   };
   assert.equal((await target.start({ ...task, worktree: false })).linked, false);
   assert.equal(starts, 2);
+});
+
+test("two Codex connections with Astra route High to exactly the chosen instance and never publish the local ID", async () => {
+  const model = {
+    slug: "gpt-6.3-astra",
+    name: "GPT-6.3-Astra",
+    capabilities: {
+      optionDescriptors: [
+        { type: "select", role: "mode", id: "mode", options: [{ id: "bypass", label: "Bypass" }] },
+        {
+          type: "select",
+          id: "reasoningEffort",
+          currentValue: "medium",
+          options: [
+            { id: "medium", label: "Medium" },
+            { id: "high", label: "High" },
+          ],
+        },
+      ],
+    },
+  };
+  const connection = (instanceId) => ({
+    ...provider,
+    driver: "codex",
+    instanceId,
+    displayName: "Codex",
+    models: [model],
+  });
+  const target = nativeRunner(
+    repo,
+    thread.environmentId,
+    "/project",
+    [connection("first"), connection("second")],
+    {
+      id: "local",
+      title: "Launch project",
+      defaultModelSelection: { instanceId: "second", model: model.slug },
+    },
+  );
+  assert.equal(target.models.length, 2);
+  assert.equal(target.models[0].instanceId, "second");
+  assert.notEqual(target.models[0].badge, target.models[1].badge);
+  const options = {
+    usePlans: false,
+    model: { ...target.models[0], effort: "high" },
+    worktree: true,
+    separate: false,
+    note: "",
+    claim: false,
+  };
+  const job = makeJobs(repo.name, target, [pull], options)[0];
+  const calls = [];
+  host.dispatch = async (name, request) => {
+    calls.push([name, request.input]);
+    return { _tag: "Success" };
+  };
+  await target.start(job);
+  const selection = {
+    instanceId: "second",
+    model: model.slug,
+    options: [{ id: "reasoningEffort", value: "high" }],
+  };
+  assert.deepEqual(calls[0][1].modelSelection, selection);
+  assert.deepEqual(calls[0][1].bootstrap.createThread.modelSelection, selection);
+  assert.equal(calls[0][1].runtimeMode, "approval-required");
+  assert.doesNotMatch(job.text, /instanceId|Connection 2/);
+  const body = withPlan("Build the feature", job.plan);
+  assert.doesNotMatch(body, /instanceId|second/);
+  const parsed = readPlan(body).plan;
+  assert.equal(parsed.steps[0].effort, "high");
+  assert.throws(() => target.binding(parsed), /Multiple connections/);
+  const external = body.replace('"driver":', '"instanceId": "first", "driver":');
+  assert.equal(readPlan(external).invalid, true);
+  const planned = makeJobs(repo.name, target, [{ ...record, body }], {
+    ...options,
+    usePlans: true,
+    connections: [target.models[1]],
+  })[0];
+  assert.equal(planned.plan.steps[0].instanceId, "first");
+  assert.throws(
+    () => target.binding({ ...job.plan, steps: [{ ...job.plan.steps[0], instanceId: "missing" }] }),
+    /connected provider/,
+  );
+  assert.throws(
+    () => target.binding({ ...job.plan, steps: [{ ...job.plan.steps[0], effort: "bypass" }] }),
+    /reasoning/,
+  );
+});
+
+test("request a PR review by stable identity after rechecking access, account, head and membership", async () => {
+  const person = { login: "tester", kind: "user", id: "user-9", isRequested: false };
+  const teammate = { login: "repo/docs", kind: "team", id: "team-3", isRequested: false };
+  const latest = {
+    ...pull,
+    viewer: "alex",
+    capabilities: {
+      ...pull.capabilities,
+      reviewers: { listCandidates: true, request: true, searchCandidates: true },
+    },
+    viewerPermissions: { ...pull.viewerPermissions, requestReviewers: true },
+  };
+  const commands = [];
+  let candidate = { ...person };
+  const api = connection((name, input) => {
+    assert.equal(input.number, 127);
+    assert.equal(input.repository, repo.name);
+    if (name === "pulls.detail") return latest;
+    if (name === "pulls.reviewerCandidates") return { truncated: true, candidates: [teammate] };
+    if (name === "pulls.reviewerSearch") {
+      assert.equal(input.query, "tester");
+      return { truncated: false, candidates: [candidate] };
+    }
+    assert.equal(name, "pulls.requestReviewers");
+    commands.push(input);
+  });
+  const shown = await api.pull(127);
+  await requestReviewer(api, shown, person);
+  await requestReviewer(api, shown, teammate);
+  assert.deepEqual(
+    commands,
+    [person, teammate].map(({ id, kind }) => ({
+      ...pr,
+      reviewers: [{ id, kind }],
+      requested: true,
+    })),
+  );
+  candidate = { ...person, isRequested: true };
+  await assert.rejects(requestReviewer(api, shown, person), /already/);
+  candidate = { ...person, id: "replaced" };
+  await assert.rejects(requestReviewer(api, shown, person), /no longer available/);
+  await assert.rejects(
+    requestReviewer(api, shown, { ...person, login: shown.author.login }),
+    /author/,
+  );
+  latest.viewer = "other";
+  await assert.rejects(requestReviewer(api, shown, person), /account/);
+  latest.viewer = "alex";
+  latest.viewerPermissions.requestReviewers = false;
+  await assert.rejects(requestReviewer(api, shown, person), /can’t request/);
+  latest.viewerPermissions.requestReviewers = true;
+  latest.headSha = "b".repeat(40);
+  await assert.rejects(requestReviewer(api, shown, person), /PR or GitHub account/);
+  assert.equal(commands.length, 2);
 });
